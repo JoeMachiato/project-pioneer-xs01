@@ -1,0 +1,99 @@
+<!DOCTYPE html>
+<html lang="en" xmlns:th="http://www.thymeleaf.org"
+      xmlns:sec="http://www.thymeleaf.org/extras/spring-security">
+<head>
+    <meta charset="UTF-8">
+    <title>PROJECT PIONEER // VEHICLE DEVELOPMENT</title>
+    <link rel="stylesheet" th:href="@{/css/kessler-crt.css}">
+</head>
+<body>
+    <div class="topbar">
+        <div>
+            <div class="brand-title">KESSLER LABORATORIES // VEHICLE DEVELOPMENT</div>
+            <div class="brand-sub">PROGRAM ID: KSL-PNR-01 | REGISTERED PROTOTYPES &amp; FCS-1 AVIONICS</div>
+        </div>
+        <div class="actions-row">
+            <a th:href="@{/operations}" class="btn btn-sm">OPERATIONS CENTER</a>
+            <form th:action="@{/logout}" method="post" style="display:inline;">
+                <button type="submit" class="btn btn-danger btn-sm">LOGOUT</button>
+            </form>
+        </div>
+    </div>
+
+    <div class="container">
+        <div th:if="${successMessage}" class="alert-info" th:text="${successMessage}"></div>
+
+        <div class="panel">
+            <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:1rem;">
+                <div class="panel-header" style="margin-bottom:0; border:none; padding:0;">
+                    EXPERIMENTAL LAUNCH VEHICLES
+                </div>
+                <a th:href="@{/development/new}" class="btn btn-amber btn-sm" sec:authorize="hasRole('ADMIN')">
+                    + REGISTER NEW PROTOTYPE
+                </a>
+            </div>
+
+            <div th:if="${#lists.isEmpty(vehicles)}" style="color: var(--text-muted);">
+                NO VEHICLES REGISTERED IN DATABASE.
+            </div>
+
+            <table class="data-table" th:unless="${#lists.isEmpty(vehicles)}">
+                <thead>
+                    <tr>
+                        <th>ID</th>
+                        <th>DESIGNATION</th>
+                        <th>MASS (DRY / FUEL)</th>
+                        <th>PROPULSION (THRUST / ISP)</th>
+                        <th>MAX-Q LIMIT</th>
+                        <th>AVIONICS UNIT (1:1)</th>
+                        <th sec:authorize="hasRole('ADMIN')">ACTIONS</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    <tr th:each="v : ${vehicles}">
+                        <td th:text="${v.id}">1</td>
+                        <td>
+                            <strong style="color: var(--phosphor);" th:text="${v.designation}">KSL-X1</strong>
+                        </td>
+                        <td>
+                            <span th:text="${v.dryMassKg}">0</span> kg /
+                            <span th:text="${v.fuelCapacityKg}">0</span> kg
+                        </td>
+                        <td>
+                            <span th:text="${v.maxThrustKn}">0</span> kN /
+                            <span th:text="${v.specificImpulseSec}">0</span> s
+                        </td>
+                        <td>
+                            <span th:text="${v.maxQLimitKpa}">0</span> kPa
+                        </td>
+                        <td>
+                            <div th:if="${v.avionicsUnit != null}">
+                                <strong style="color: var(--amber);" th:text="${v.avionicsUnit.unitDesignation}">FCS-1</strong>
+                                <div style="font-size: 0.78rem; color: var(--text-muted);">
+                                    CPU: <span th:text="${v.avionicsUnit.cpuArchitecture}">KSL-16</span> |
+                                    CLOS GAIN: <span th:text="${v.avionicsUnit.closGain}">1.0</span>
+                                </div>
+                                <details style="margin-top: 0.3rem;">
+                                    <summary style="cursor:pointer; font-size:0.75rem; color:var(--phosphor);">
+                                        VIEW ASM FIRMWARE
+                                    </summary>
+                                    <pre class="code-preview" th:text="${v.avionicsUnit.asmFirmwareCode}"></pre>
+                                </details>
+                            </div>
+                        </td>
+                        <td sec:authorize="hasRole('ADMIN')">
+                            <div class="actions-row">
+                                <a th:href="@{/development/edit/{id}(id=${v.id})}" class="btn btn-amber btn-sm">EDIT</a>
+                                <form th:action="@{/development/delete/{id}(id=${v.id})}" method="post"
+                                      onsubmit="return confirm('Decommission this vehicle and its avionics unit?');">
+                                    <button type="submit" class="btn btn-danger btn-sm">DELETE</button>
+                                </form>
+                            </div>
+                        </td>
+                    </tr>
+                </tbody>
+            </table>
+        </div>
+    </div>
+</body>
+</html>

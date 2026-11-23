@@ -1,0 +1,100 @@
+<!DOCTYPE html>
+<html lang="en" xmlns:th="http://www.thymeleaf.org">
+<head>
+    <meta charset="UTF-8">
+    <title>PROJECT PIONEER // VEHICLE CONFIGURATION</title>
+    <link rel="stylesheet" th:href="@{/css/kessler-crt.css}">
+</head>
+<body>
+    <div class="topbar">
+        <div>
+            <div class="brand-title">KESSLER LABORATORIES // VEHICLE CONFIGURATION</div>
+            <div class="brand-sub" th:text="${isEdit} ? 'MODE: MODIFY EXISTING PROTOTYPE' : 'MODE: REGISTER NEW PROTOTYPE'">
+                MODE
+            </div>
+        </div>
+        <a th:href="@{/development}" class="btn btn-sm">BACK TO HANGAR</a>
+    </div>
+
+    <div class="container">
+        <div th:if="${errorMessage}" class="alert-error" th:text="${errorMessage}"></div>
+
+        <form th:action="@{/development/save}" th:object="${vehicle}" method="post">
+            <input type="hidden" th:field="*{id}">
+            <input type="hidden" th:field="*{avionicsUnit.id}">
+
+            <div class="grid-2">
+                <div class="panel">
+                    <div class="panel-header">1. AIRFRAME &amp; PROPULSION SPECS</div>
+
+                    <div class="form-group">
+                        <label for="designation">VEHICLE DESIGNATION</label>
+                        <input type="text" id="designation" th:field="*{designation}"
+                               placeholder='E.G. KSL-X3 "TITAN"' maxlength="40" required>
+                    </div>
+
+                    <div class="form-group">
+                        <label for="dryMassKg">DRY MASS [KG]</label>
+                        <input type="number" step="0.1" min="100" id="dryMassKg" th:field="*{dryMassKg}" required>
+                    </div>
+
+                    <div class="form-group">
+                        <label for="fuelCapacityKg">MAXIMUM FUEL CAPACITY [KG]</label>
+                        <input type="number" step="0.1" min="100" id="fuelCapacityKg" th:field="*{fuelCapacityKg}" required>
+                    </div>
+
+                    <div class="form-group">
+                        <label for="maxThrustKn">ENGINE THRUST [KN]</label>
+                        <input type="number" step="0.1" min="10" id="maxThrustKn" th:field="*{maxThrustKn}" required>
+                    </div>
+
+                    <div class="form-group">
+                        <label for="specificImpulseSec">SPECIFIC IMPULSE — ISP [S]</label>
+                        <input type="number" step="0.1" min="50" id="specificImpulseSec" th:field="*{specificImpulseSec}" required>
+                    </div>
+
+                    <div class="form-group">
+                        <label for="maxQLimitKpa">MAX-Q STRUCTURAL LIMIT [KPA]</label>
+                        <input type="number" step="0.1" min="5" id="maxQLimitKpa" th:field="*{maxQLimitKpa}" required>
+                    </div>
+                </div>
+
+                <div class="panel">
+                    <div class="panel-header">2. AVIONICS PROGRAMMING (FCS-1 UNIT)</div>
+
+                    <div class="form-group">
+                        <label for="unitDesignation">UNIT DESIGNATION</label>
+                        <input type="text" id="unitDesignation" th:field="*{avionicsUnit.unitDesignation}"
+                               maxlength="60" required>
+                    </div>
+
+                    <div class="form-group">
+                        <label for="cpuArchitecture">CPU ARCHITECTURE</label>
+                        <input type="text" id="cpuArchitecture" th:field="*{avionicsUnit.cpuArchitecture}"
+                               maxlength="60" required>
+                    </div>
+
+                    <div class="form-group">
+                        <label for="closGain">CLOS CONTROL LOOP GAIN</label>
+                        <input type="number" step="0.05" min="0.1" max="5.0" id="closGain"
+                               th:field="*{avionicsUnit.closGain}" required>
+                    </div>
+
+                    <div class="form-group">
+                        <label for="asmFirmwareCode">FLIGHT COMPUTER ASSEMBLY FIRMWARE (ASM)</label>
+                        <textarea id="asmFirmwareCode" th:field="*{avionicsUnit.asmFirmwareCode}"
+                                  rows="10" required></textarea>
+                    </div>
+                </div>
+            </div>
+
+            <div class="actions-row">
+                <button type="submit" class="btn" th:text="${isEdit} ? 'COMMIT MODIFICATIONS' : 'REGISTER VEHICLE'">
+                    SAVE
+                </button>
+                <a th:href="@{/development}" class="btn btn-danger">CANCEL</a>
+            </div>
+        </form>
+    </div>
+</body>
+</html>
