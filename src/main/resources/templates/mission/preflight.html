@@ -1,0 +1,145 @@
+<!DOCTYPE html>
+<html lang="en" xmlns:th="http://www.thymeleaf.org">
+<head>
+    <meta charset="UTF-8">
+    <title>PROJECT PIONEER // PREFLIGHT ANALYSIS</title>
+    <link rel="stylesheet" th:href="@{/css/kessler-crt.css}">
+</head>
+<body>
+    <div class="topbar">
+        <div>
+            <div class="brand-title">KESSLER LABORATORIES // PREFLIGHT ANALYSIS</div>
+            <div class="brand-sub">TSIOLKOVSKY SOLVER &amp; FCS-1 MACHINE CODE ASSEMBLER</div>
+        </div>
+        <div class="actions-row">
+            <a th:href="@{/operations}" class="btn btn-sm">OPERATIONS CENTER</a>
+            <a th:href="@{/development}" class="btn btn-sm">VEHICLE DEVELOPMENT</a>
+        </div>
+    </div>
+
+    <div class="container">
+        <div th:if="${errorMessage}" class="alert-error" th:text="${errorMessage}"></div>
+
+        <!-- MISSION PARAMETER SETUP FORM -->
+        <div class="panel">
+            <div class="panel-header">1. MISSION CONFIGURATION &amp; PROPELLANT LOADING</div>
+            <form th:action="@{/missions/preflight/analyze}" method="post">
+                <div class="grid-2" style="grid-template-columns: 1.5fr 1fr 1fr auto; align-items: end;">
+                    <div class="form-group" style="margin-bottom:0;">
+                        <label for="vehicleId">SELECT LAUNCH VEHICLE</label>
+                        <select id="vehicleId" name="vehicleId" required>
+                            <option th:each="v : ${vehicles}"
+                                    th:value="${v.id}"
+                                    th:selected="${selectedVehicle != null and v.id == selectedVehicle.id}"
+                                    th:data-fuel="${v.fuelCapacityKg}"
+                                    th:text="${v.designation + ' (MAX FUEL: ' + v.fuelCapacityKg + ' kg, THRUST: ' + v.maxThrustKn + ' kN)'}">
+                                KSL-X1
+                            </option>
+                        </select>
+                    </div>
+
+                    <div class="form-group" style="margin-bottom:0;">
+                        <label for="payloadMassKg">PAYLOAD MASS [KG]</label>
+                        <input type="number" step="10" min="0" id="payloadMassKg" name="payloadMassKg"
+                               th:value="${analysis != null ? analysis.mission.payloadMassKg : 500}" required>
+                    </div>
+
+                    <div class="form-group" style="margin-bottom:0;">
+                        <label for="loadedFuelKg">LOADED FUEL [KG]</label>
+                        <input type="number" step="100" min="100" id="loadedFuelKg" name="loadedFuelKg"
+                               th:value="${analysis != null ? analysis.mission.loadedFuelKg : (selectedVehicle != null ? selectedVehicle.fuelCapacityKg : 15000)}"
+                               required>
+                    </div>
+
+                    <button type="submit" class="btn btn-amber">RUN PREFLIGHT AUDIT</button>
+                </div>
+            </form>
+        </div>
+
+        <!-- RESULTS SECTION (VISIBLE AFTER RUNNING AUDIT) -->
+        <div th:if="${analysis != null}">
+            <div class="panel" style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:1rem;">
+                <div>
+                    <div style="color: var(--amber); font-size: 0.85rem;">
+                        MISSION DESIGNATION: <strong th:text="${analysis.mission.missionCode}">KSL-XS01-TM-001</strong>
+                        | VEHICLE: <strong th:text="${analysis.mission.vehicle.designation}">KSL-X1</strong>
+                    </div>
+                    <div style="font-size: 0.8rem; color: var(--text-muted); margin-top: 0.25rem;">
+                        CRITICAL: <strong style="color: var(--danger);" th:text="${analysis.criticalCount}">0</strong> |
+                        WARNINGS: <strong style="color: var(--amber);" th:text="${analysis.warningCount}">0</strong> |
+                        STATUS: <strong th:text="${analysis.mission.status}">PREFLIGHT</strong>
+                    </div>
+                </div>
+
+                <div class="actions-row">
+                    <form th:unless="${analysis.launchBlockedByTheory}"
+                          th:action="@{/missions/{id}/launch(id=${analysis.mission.id})}" method="post">
+                        <input type="hidden" name="forceOverride" value="false">
+                        <button type="submit" id="launch-btn" class="btn" disabled>
+                            INITIALIZE XS-01 LAUNCH SEQUENCE &gt;&gt;
+                        </button>
+                    </form>
+
+                    <form th:if="${analysis.launchBlockedByTheory}"
+                          th:action="@{/missions/{id}/launch(id=${analysis.mission.id})}" method="post"
+                          onsubmit="return confirm('THEORETICAL MODELS PREDICT CATASTROPHIC FAILURE. FORCE LAUNCH OVERRIDE ANYWAY?');">
+                        <input type="hidden" name="forceOverride" value="true">
+                        <button type="submit" id="launch-btn" class="btn btn-danger" disabled>
+                            !!! OVERRIDE THEORY &amp; FORCE LAUNCH !!!
+                        </button>
+                    </form>
+                </div>
+            </div>
+
+            <div class="split-console">
+                <!-- LEFT: EQUATION SOLVER -->
+                <div class="panel">
+                    <div class="panel-header">2. REAL-TIME PHYSICS SOLVER (TSIOLKOVSKY &amp; AERODYNAMICS)</div>
+                    <div class="console-box" id="equation-console">
+                        <div class="eq-row" th:each="equation : ${analysis.equations}">
+                            <div>
+                                <span style="color: var(--text-muted);" th:text="${equation.code}">EQ-01</span>
+                                <strong th:text="${equation.name}">DELTA-V</strong>
+                                <div style="font-size: 0.74rem; color: var(--text-muted);" th:text="${equation.formula}">formula</div>
+                            </div>
+                            <div style="text-align: right;">
+                                <div th:classappend="'status-' + ${equation.status}" th:text="${equation.computedValue}">0.00</div>
+                                <div style="font-size: 0.7rem;" th:classappend="'status-' + ${equation.status}"
+                                    th:text="'[' + ${equation.status} + ']'">[NOMINAL]</div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- RIGHT: FCS-1 ASM TO MACHINE CODE COMPILER -->
+                <div class="panel">
+                    <div class="panel-header">
+                        3. AVIONICS ASSEMBLER —
+                        <span th:text="${analysis.mission.vehicle.avionicsUnit != null ? analysis.mission.vehicle.avionicsUnit.unitDesignation : 'FCS-1'}">FCS-1</span>
+                    </div>
+                    <div class="console-box" id="asm-compiler-console"
+                         th:data-cpu="${analysis.mission.vehicle.avionicsUnit != null ? analysis.mission.vehicle.avionicsUnit.cpuArchitecture : 'KSL-16'}"
+                         th:data-asm="${analysis.mission.vehicle.avionicsUnit != null ? analysis.mission.vehicle.avionicsUnit.asmFirmwareCode : ''}">
+                    </div>
+                </div>
+            </div>
+
+            <!-- PREFLIGHT ALERTS SAVED IN POSTGRESQL -->
+            <div class="panel" id="alerts-panel" style="display:none;">
+                <div class="panel-header">4. PREFLIGHT SAFETY AUDIT LOG (PERSISTED TO DATABASE)</div>
+                <div th:each="alert : ${analysis.alerts}"
+                     th:class="'alert-banner ' + ${alert.severity}">
+                    <div th:text="${alert.message}">ALERT MESSAGE</div>
+                    <div style="font-size: 0.74rem; color: var(--text-muted); margin-top: 0.2rem;">
+                        CHECK: <span th:text="${alert.equationName}">EQ</span> |
+                        COMPUTED: <span th:text="${alert.calculatedValue}">0</span> |
+                        LIMIT: <span th:text="${alert.thresholdValue}">0</span>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script th:src="@{/js/preflight-avionics.js}"></script>
+</body>
+</html>

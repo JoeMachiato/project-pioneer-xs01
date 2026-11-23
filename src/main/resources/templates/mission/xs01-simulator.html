@@ -1,0 +1,31 @@
+<!DOCTYPE html>
+<html lang="en" xmlns:th="http://www.thymeleaf.org">
+<head>
+    <meta charset="UTF-8">
+    <title>PROJECT PIONEER // XS-01 FLIGHT SIMULATOR</title>
+    <link rel="stylesheet" th:href="@{/css/kessler-crt.css}">
+</head>
+<body>
+    <div class="topbar">
+        <div>
+            <div class="brand-title">KESSLER LABORATORIES // XS-01 SIMULATOR DECK</div>
+            <div class="brand-sub" th:text="'MISSION: ' + ${mission.missionCode} + ' | VEHICLE: ' + ${mission.vehicle.designation}">
+                MISSION
+            </div>
+        </div>
+        <a th:href="@{/operations}" class="btn btn-sm">ABORT TO OPERATIONS</a>
+    </div>
+
+    <div class="container">
+        <div class="panel">
+            <div class="panel-header">LAUNCH AUTHORIZATION CONFIRMED</div>
+            <p>MISSION CODE: <strong style="color: var(--phosphor);" th:text="${mission.missionCode}">KSL-XS01-TM-001</strong></p>
+            <p>MISSION STATUS IN DB: <strong style="color: var(--amber);" th:text="${mission.status}">IN_FLIGHT</strong></p>
+            <p>THEORY OVERRIDDEN: <strong th:text="${mission.theoryOverridden ? 'YES (HIGH RISK)' : 'NO'}">NO</strong></p>
+            <p style="margin-top: 1rem; color: var(--text-muted);">
+                [STAGE 4 READY] XS-01 OSCILLOSCOPE, FCS-1 CLOS CONTROLS AND ARGUS REST TELEMETRY WILL BE MOUNTED HERE.
+            </p>
+        </div>
+    </div>
+</body>
+</html>

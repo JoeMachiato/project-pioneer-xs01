@@ -47,6 +47,7 @@
                         <th>MAX-Q LIMIT</th>
                         <th>AVIONICS UNIT (1:1)</th>
                         <th sec:authorize="hasRole('ADMIN')">ACTIONS</th>
+                        <th>MISSION</th>
                     </tr>
                 </thead>
                 <tbody>
@@ -89,6 +90,9 @@
                                     <button type="submit" class="btn btn-danger btn-sm">DELETE</button>
                                 </form>
                             </div>
+                        </td>
+                        <td>
+                            <a th:href="@{/missions/preflight(vehicleId=${v.id})}" class="btn btn-sm">PREFLIGHT</a>
                         </td>
                     </tr>
                 </tbody>

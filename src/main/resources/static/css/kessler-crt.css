@@ -295,3 +295,112 @@ input:focus, textarea:focus {
     outline: none;
     caret-color: var(--phosphor);
 }
+
+/* PREFLIGHT ANALYSIS & ASM COMPILER PANELS */
+.split-console {
+    display: grid;
+    grid-template-columns: 1.35fr 1fr;
+    gap: 1.5rem;
+}
+
+@media (max-width: 900px) {
+    .split-console {
+        grid-template-columns: 1fr;
+    }
+}
+
+.console-box {
+    background: #060907;
+    border: 1px solid var(--border-dim);
+    padding: 1rem;
+    font-size: 0.82rem;
+    max-height: 360px;
+    overflow-y: auto;
+}
+
+.eq-row {
+    display: flex;
+    justify-content: space-between;
+    gap: 1rem;
+    padding: 0.35rem 0;
+    border-bottom: 1px dashed #1b2821;
+    opacity: 0;
+    transform: translateY(4px);
+    transition: opacity 0.25s ease, transform 0.25s ease;
+}
+
+.eq-row.visible {
+    opacity: 1;
+    transform: translateY(0);
+}
+
+.status-NOMINAL {
+    color: var(--phosphor);
+}
+
+.status-WARNING {
+    color: var(--amber);
+}
+
+.status-CRITICAL {
+    color: var(--danger);
+    font-weight: bold;
+}
+
+.alert-banner {
+    padding: 0.65rem 0.9rem;
+    margin-bottom: 0.6rem;
+    font-size: 0.84rem;
+    border-left: 4px solid;
+    background: #0a0f0c;
+}
+
+.alert-banner.CRITICAL {
+    border-color: var(--danger);
+    color: var(--danger);
+    background: rgba(255, 59, 48, 0.08);
+    animation: criticalPulse 1.4s infinite;
+}
+
+.alert-banner.WARNING {
+    border-color: var(--amber);
+    color: var(--amber);
+    background: rgba(255, 176, 0, 0.06);
+}
+
+.alert-banner.ADVISORY {
+    border-color: var(--phosphor);
+    color: var(--phosphor);
+}
+
+@keyframes criticalPulse {
+    0%, 100% { box-shadow: inset 0 0 0 rgba(255, 59, 48, 0); }
+    50% { box-shadow: inset 0 0 14px rgba(255, 59, 48, 0.28); }
+}
+
+.asm-stream-line {
+    white-space: pre-wrap;
+    margin-bottom: 0.2rem;
+    font-size: 0.78rem;
+}
+
+.asm-addr {
+    color: var(--text-muted);
+}
+
+.asm-hex {
+    color: var(--amber);
+}
+
+.asm-src {
+    color: var(--phosphor);
+}
+
+select {
+    width: 100%;
+    padding: 0.6rem;
+    background: #060807;
+    border: 1px solid var(--border-dim);
+    color: var(--phosphor);
+    font-family: inherit;
+}
