@@ -1,0 +1,10 @@
+package pl.edu.kessler.pioneer.repository;
+
+import org.springframework.data.jpa.repository.JpaRepository;
+import pl.edu.kessler.pioneer.model.Operator;
+
+import java.util.Optional;
+
+public interface OperatorRepository extends JpaRepository<Operator, Long> {
+    Optional<Operator> findByUsername(String username);
+}
