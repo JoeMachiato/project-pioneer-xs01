@@ -1,12 +1,36 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="en" xmlns:th="http://www.thymeleaf.org">
 <head>
     <meta charset="UTF-8">
-    <title>KESSLER LABORATORIES // XS-01</title>
+    <title>KESSLER LABORATORIES // TTY0 — THOMPSON SHELL</title>
+    <link rel="stylesheet" th:href="@{/css/kessler-crt.css}">
 </head>
-<body style="background:#0a0f0a; color:#33ff33; font-family:monospace; padding:2rem;">
-    <h1>KESSLER LABORATORIES, INC. - PROJECT PIONEER</h1>
-    <p>SYSTEM XS-01 BOOT CHECK: ONLINE</p>
-    <p>DATABASE LINK: POSTGRESQL ACTIVE</p>
+<body class="crt-body">
+    <div class="terminal-header">
+        <span>KESSLER LABORATORIES, INC. — KSL-16 MAINFRAME (TTY0)</span>
+        <span>PRESS [ESC] TO BYPASS TO LOGIN</span>
+    </div>
+
+    <div id="terminal"
+         class="terminal-screen"
+         th:data-vehicles="${vehicleCount}"
+         th:data-operators="${operatorCount}"
+         th:data-missions="${missionCount}"
+         th:data-target="@{/operations}">
+
+        <div id="terminal-output"></div>
+
+        <div id="input-row" class="terminal-input-row">
+            <span class="terminal-prompt">%</span>
+            <input type="text"
+                   id="terminal-input"
+                   class="terminal-input"
+                   autocomplete="off"
+                   spellcheck="false"
+                   autofocus>
+        </div>
+    </div>
+
+    <script th:src="@{/js/cli-boot.js}"></script>
 </body>
 </html>

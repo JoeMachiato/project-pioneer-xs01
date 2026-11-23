@@ -207,3 +207,91 @@ input:focus, textarea:focus {
     gap: 0.5rem;
     flex-wrap: wrap;
 }
+
+/* CRT TERMINAL BOOT SCREEN */
+.crt-body {
+    background-color: #050806;
+    color: var(--phosphor);
+    height: 100vh;
+    overflow: hidden;
+    display: flex;
+    flex-direction: column;
+    position: relative;
+}
+
+.crt-body::after {
+    content: "";
+    position: fixed;
+    inset: 0;
+    background: repeating-linear-gradient(
+        0deg,
+        rgba(0, 0, 0, 0.18),
+        rgba(0, 0, 0, 0.18) 1px,
+        transparent 1px,
+        transparent 3px
+    );
+    pointer-events: none;
+}
+
+.terminal-header {
+    display: flex;
+    justify-content: space-between;
+    padding: 0.75rem 1.5rem;
+    border-bottom: 1px solid var(--border-dim);
+    font-size: 0.8rem;
+    color: var(--text-muted);
+    background: #080c09;
+}
+
+.terminal-screen {
+    flex: 1;
+    padding: 1.5rem;
+    overflow-y: auto;
+    font-size: 0.95rem;
+    text-shadow: 0 0 6px rgba(51, 255, 102, 0.35);
+    cursor: text;
+}
+
+.terminal-line {
+    white-space: pre-wrap;
+    margin-bottom: 0.2rem;
+}
+
+.terminal-line.amber {
+    color: var(--amber);
+    text-shadow: 0 0 6px rgba(255, 176, 0, 0.35);
+}
+
+.terminal-line.muted {
+    color: var(--text-muted);
+    text-shadow: none;
+}
+
+.terminal-line.danger {
+    color: var(--danger);
+    text-shadow: 0 0 6px rgba(255, 59, 48, 0.35);
+}
+
+.terminal-input-row {
+    display: flex;
+    align-items: center;
+    margin-top: 0.4rem;
+}
+
+.terminal-prompt {
+    color: var(--phosphor);
+    margin-right: 0.5rem;
+    font-weight: bold;
+}
+
+.terminal-input {
+    flex: 1;
+    background: transparent !important;
+    border: none !important;
+    color: var(--phosphor) !important;
+    font-family: inherit;
+    font-size: 0.95rem;
+    padding: 0 !important;
+    outline: none;
+    caret-color: var(--phosphor);
+}
