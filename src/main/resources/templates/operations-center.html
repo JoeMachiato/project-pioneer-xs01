@@ -1,0 +1,61 @@
+<!DOCTYPE html>
+<html lang="en" xmlns:th="http://www.thymeleaf.org"
+      xmlns:sec="http://www.thymeleaf.org/extras/spring-security">
+<head>
+    <meta charset="UTF-8">
+    <title>PROJECT PIONEER // OPERATIONS CENTER</title>
+    <link rel="stylesheet" th:href="@{/css/kessler-crt.css}">
+</head>
+<body>
+    <div class="topbar">
+        <div>
+            <div class="brand-title">KESSLER LABORATORIES // OPERATIONS CENTER</div>
+            <div class="brand-sub">SYSTEM: XS-01 | CONTROL: FCS-1 | TELEMETRY: ARGUS</div>
+        </div>
+        <div style="display: flex; align-items: center; gap: 1rem;">
+            <span>
+                OPERATOR: <strong sec:authentication="name">user</strong>
+                <span class="badge" sec:authorize="hasRole('ADMIN')">ADMIN</span>
+                <span class="badge" sec:authorize="hasRole('OPERATOR')">OPERATOR</span>
+            </span>
+            <form th:action="@{/logout}" method="post" style="display:inline;">
+                <button type="submit" class="btn btn-danger">LOGOUT</button>
+            </form>
+        </div>
+    </div>
+
+    <div class="container">
+        <div class="grid-2">
+            <div class="panel">
+                <div class="panel-header">SYSTEM STATUS // POSTGRESQL</div>
+                <p>REGISTERED VEHICLES: <strong th:text="${vehicleCount}">0</strong></p>
+                <p>LOGGED MISSIONS: <strong th:text="${missionCount}">0</strong></p>
+                <p style="margin-top: 0.5rem; color: var(--phosphor);">ARGUS TELEMETRY LINK: STANDBY</p>
+            </div>
+
+            <div class="panel">
+                <div class="panel-header">ACCESS CLEARANCE PRIVILEGES</div>
+                <div sec:authorize="hasRole('ADMIN')">
+                    <p style="color: var(--amber);">LEVEL 1 — CHIEF ENGINEER (ADMIN)</p>
+                    <p>Full CRUD access to Vehicle Development &amp; FCS-1 Avionics Programming.</p>
+                </div>
+                <div sec:authorize="hasRole('OPERATOR')">
+                    <p style="color: var(--phosphor);">LEVEL 2 — FLIGHT OPERATOR</p>
+                    <p>Read-only Vehicle access. Authorized for Preflight Analysis and XS-01 Flight Control.</p>
+                </div>
+            </div>
+        </div>
+
+        <div class="panel">
+            <div class="panel-header">MODULES</div>
+            <div style="display: flex; gap: 1rem; flex-wrap: wrap;">
+                <a th:href="@{/development}" class="btn">VEHICLE DEVELOPMENT (HANGAR)</a>
+                <a th:href="@{/development/new}" class="btn btn-amber" sec:authorize="hasRole('ADMIN')">
+                    + REGISTER NEW PROTOTYPE
+                </a>
+                <a th:href="@{/swagger-ui.html}" class="btn" target="_blank">ARGUS OPENAPI DOCS</a>
+            </div>
+        </div>
+    </div>
+</body>
+</html>

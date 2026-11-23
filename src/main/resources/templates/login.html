@@ -1,0 +1,48 @@
+<!DOCTYPE html>
+<html lang="en" xmlns:th="http://www.thymeleaf.org">
+<head>
+    <meta charset="UTF-8">
+    <title>KESSLER LABORATORIES // SECURITY CLEARANCE</title>
+    <link rel="stylesheet" th:href="@{/css/kessler-crt.css}">
+</head>
+<body>
+    <div class="topbar">
+        <div>
+            <div class="brand-title">KESSLER LABORATORIES, INC.</div>
+            <div class="brand-sub">PROJECT PIONEER // PROGRAM ID: KSL-PNR-01</div>
+        </div>
+        <span class="badge">INTERNAL RESEARCH</span>
+    </div>
+
+    <div class="container" style="max-width: 480px; margin-top: 4rem;">
+        <div class="panel">
+            <div class="panel-header">SYSTEM XS-01 // OPERATOR AUTHORIZATION</div>
+
+            <div th:if="${param.error}" class="alert-error">
+                ACCESS DENIED: INVALID CREDENTIALS
+            </div>
+            <div th:if="${param.logout}" class="alert-info">
+                SESSION TERMINATED. CLEARANCE REVOKED.
+            </div>
+
+            <form th:action="@{/login}" method="post">
+                <div class="form-group">
+                    <label for="username">OPERATOR ID</label>
+                    <input type="text" id="username" name="username" required autofocus>
+                </div>
+                <div class="form-group">
+                    <label for="password">ACCESS CODE</label>
+                    <input type="password" id="password" name="password" required>
+                </div>
+                <button type="submit" class="btn" style="width: 100%;">AUTHENTICATE</button>
+            </form>
+        </div>
+
+        <div class="panel" style="font-size: 0.8rem; color: var(--text-muted);">
+            <div class="panel-header">AUTHORIZED TEST CREDENTIALS</div>
+            <p>ADMIN: <strong>admin</strong> / <strong>admin123</strong></p>
+            <p>OPERATOR: <strong>operator</strong> / <strong>operator123</strong></p>
+        </div>
+    </div>
+</body>
+</html>
