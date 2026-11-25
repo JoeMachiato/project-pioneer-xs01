@@ -9,23 +9,140 @@
     <div class="topbar">
         <div>
             <div class="brand-title">KESSLER LABORATORIES // XS-01 SIMULATOR DECK</div>
-            <div class="brand-sub" th:text="'MISSION: ' + ${mission.missionCode} + ' | VEHICLE: ' + ${mission.vehicle.designation}">
+            <div class="brand-sub"
+                 th:text="'MISSION: ' + ${mission.missionCode} + ' | VEHICLE: ' + ${mission.vehicle.designation} + (${mission.theoryOverridden} ? ' | [THEORY OVERRIDDEN]' : '')">
                 MISSION
             </div>
         </div>
-        <a th:href="@{/operations}" class="btn btn-sm">ABORT TO OPERATIONS</a>
-    </div>
-
-    <div class="container">
-        <div class="panel">
-            <div class="panel-header">LAUNCH AUTHORIZATION CONFIRMED</div>
-            <p>MISSION CODE: <strong style="color: var(--phosphor);" th:text="${mission.missionCode}">KSL-XS01-TM-001</strong></p>
-            <p>MISSION STATUS IN DB: <strong style="color: var(--amber);" th:text="${mission.status}">IN_FLIGHT</strong></p>
-            <p>THEORY OVERRIDDEN: <strong th:text="${mission.theoryOverridden ? 'YES (HIGH RISK)' : 'NO'}">NO</strong></p>
-            <p style="margin-top: 1rem; color: var(--text-muted);">
-                [STAGE 4 READY] XS-01 OSCILLOSCOPE, FCS-1 CLOS CONTROLS AND ARGUS REST TELEMETRY WILL BE MOUNTED HERE.
-            </p>
+        <div class="actions-row">
+            <a th:href="@{/missions/{id}/evaluation(id=${mission.id})}" class="btn btn-amber btn-sm">
+                TECHNICAL MEMORANDUM
+            </a>
+            <a th:href="@{/operations}" class="btn btn-sm">OPERATIONS CENTER</a>
         </div>
     </div>
+
+    <div class="container" style="max-width: 1240px;"
+         id="simulator-root"
+         th:data-mission-id="${mission.id}"
+         th:data-initial-status="${mission.status}"
+         th:data-eval-url="@{/missions/{id}/evaluation(id=${mission.id})}">
+
+        <div id="event-strip" class="event-strip amber">
+            STANDBY ON LAUNCH PAD — REVIEW CONTROLS AND INITIATE COUNTDOWN
+        </div>
+
+        <div class="sim-grid">
+            <!-- LEFT: VECTOR OSCILLOSCOPE -->
+            <div>
+                <div class="scope-wrapper">
+                    <canvas id="xs01-canvas" class="scope-canvas"></canvas>
+                </div>
+
+                <div class="panel" style="margin-top: 1rem; padding: 0.9rem 1.2rem;">
+                    <div class="panel-header" style="margin-bottom: 0.6rem;">FCS-1 CLOS MANUAL CONTROLS</div>
+                    <div style="font-size: 0.8rem; display: flex; flex-wrap: wrap; gap: 0.9rem;">
+                        <span><span class="key-hint">A / D</span> GIMBAL STEER</span>
+                        <span><span class="key-hint">W / S</span> THROTTLE ±</span>
+                        <span><span class="key-hint">Z / 0</span> CUT ENGINE (0%)</span>
+                        <span><span class="key-hint">F / 1</span> FULL THRUST (100%)</span>
+                        <span><span class="key-hint">SPACE</span> TOWER CATCH ARMS</span>
+                        <span><span class="key-hint">X</span> FTS ABORT</span>
+                    </div>
+                </div>
+            </div>
+
+            <!-- RIGHT: ARGUS TELEMETRY HUD & COMMAND CONSOLE -->
+            <div>
+                <div class="panel" style="padding: 1.1rem;">
+                    <div class="panel-header">ARGUS LIVE TELEMETRY</div>
+
+                    <div id="catch-indicator" class="catch-indicator">
+                        AWAITING LAUNCH AUTHORIZATION
+                    </div>
+
+                    <div class="telemetry-grid">
+                        <div class="gauge-card">
+                            <div class="gauge-label">FLIGHT PHASE</div>
+                            <div id="hud-phase" class="gauge-value amber" th:text="${mission.status}">STANDBY</div>
+                        </div>
+                        <div class="gauge-card">
+                            <div class="gauge-label">MISSION ELAPSED TIME</div>
+                            <div id="hud-time" class="gauge-value">T+0.0 s</div>
+                        </div>
+                        <div class="gauge-card">
+                            <div class="gauge-label">ALTITUDE</div>
+                            <div id="hud-alt" class="gauge-value">0.0 m</div>
+                        </div>
+                        <div class="gauge-card">
+                            <div class="gauge-label">VERTICAL VELOCITY</div>
+                            <div id="hud-vel" class="gauge-value">+0.0 m/s</div>
+                        </div>
+                        <div class="gauge-card">
+                            <div class="gauge-label">CLOS DEVIATION</div>
+                            <div id="hud-clos" class="gauge-value">+0.0 m</div>
+                        </div>
+                        <div class="gauge-card">
+                            <div class="gauge-label">AXIAL G-LOAD</div>
+                            <div id="hud-gload" class="gauge-value">1.00 G</div>
+                        </div>
+                        <div class="gauge-card">
+                            <div class="gauge-label">DYNAMIC PRESSURE (MAX-Q)</div>
+                            <div id="hud-maxq" class="gauge-value"
+                                 th:text="'0.0 / ' + ${mission.vehicle.maxQLimitKpa} + ' kPa'">0.0 kPa</div>
+                        </div>
+                        <div class="gauge-card">
+                            <div class="gauge-label">THROTTLE</div>
+                            <div id="hud-throttle" class="gauge-value">100%</div>
+                            <div class="progress-track">
+                                <div id="hud-throttle-bar" class="progress-fill amber" style="width: 100%;"></div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="gauge-card" style="margin-bottom: 1rem;">
+                        <div class="gauge-label">PROPELLANT REMAINING</div>
+                        <div id="hud-fuel" class="gauge-value"
+                             th:text="${mission.loadedFuelKg} + ' kg (100%)'">18000 kg (100%)</div>
+                        <div class="progress-track">
+                            <div id="hud-fuel-bar" class="progress-fill" style="width: 100%;"></div>
+                        </div>
+                    </div>
+
+                    <!-- PRIMARY COMMAND BUTTONS -->
+                    <div class="actions-row" style="margin-bottom: 0.75rem;">
+                        <button type="button" id="btn-ignite" class="btn" style="flex: 1;">
+                            INITIATE T-3 COUNTDOWN &amp; LAUNCH
+                        </button>
+                        <button type="button" id="btn-evaluation" class="btn btn-amber"
+                                style="flex: 1; display: none;">
+                            OPEN MISSION EVALUATION REPORT &gt;&gt;
+                        </button>
+                    </div>
+
+                    <div class="actions-row" style="margin-bottom: 0.75rem;">
+                        <button type="button" id="btn-thr-0" class="btn btn-sm" style="flex:1;">0% MECO</button>
+                        <button type="button" id="btn-thr-50" class="btn btn-amber btn-sm" style="flex:1;">50%</button>
+                        <button type="button" id="btn-thr-100" class="btn btn-sm" style="flex:1;">100%</button>
+                    </div>
+
+                    <div class="actions-row" style="margin-bottom: 1rem;">
+                        <button type="button" id="btn-catch" class="btn btn-amber" style="flex: 1.5;">
+                            FIRE CATCH ARMS [SPACE]
+                        </button>
+                        <button type="button" id="btn-abort" class="btn btn-danger" style="flex: 1;">
+                            FTS ABORT [X]
+                        </button>
+                    </div>
+
+                    <div class="panel-header" style="margin-bottom: 0.4rem;">EVENT STREAM</div>
+                    <div id="telemetry-log-feed" class="log-feed"></div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script th:src="@{/js/xs01-oscilloscope.js}"></script>
+    <script th:src="@{/js/fcs1-clos-control.js}"></script>
 </body>
 </html>

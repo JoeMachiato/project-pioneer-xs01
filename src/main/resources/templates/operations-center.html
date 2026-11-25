@@ -57,6 +57,40 @@
                 <a th:href="@{/missions/preflight}" class="btn btn-amber">PREFLIGHT ANALYSIS &amp; LAUNCH</a>
             </div>
         </div>
+        <div class="panel">
+            <div class="panel-header">RECENT FLIGHT ARCHIVES (TECHNICAL MEMORANDA)</div>
+            <div th:if="${#lists.isEmpty(recentMissions)}" style="color: var(--text-muted);">
+                NO MISSIONS LOGGED YET. START IN PREFLIGHT ANALYSIS.
+            </div>
+            <table class="data-table" th:unless="${#lists.isEmpty(recentMissions)}">
+                <thead>
+                    <tr>
+                        <th>CODE</th>
+                        <th>VEHICLE</th>
+                        <th>STATUS</th>
+                        <th>MAX ALT</th>
+                        <th>OVERRIDE</th>
+                        <th>ACTIONS</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    <tr th:each="m : ${recentMissions}">
+                        <td><strong style="color: var(--amber);" th:text="${m.missionCode}">KSL-XS01-TM-001</strong></td>
+                        <td th:text="${m.vehicle.designation}">KSL-X1</td>
+                        <td th:text="${m.status}">PREFLIGHT</td>
+                        <td th:text="${m.maxAltitudeMeters != null ? m.maxAltitudeMeters + ' m' : '0 m'}">0 m</td>
+                        <td th:text="${m.theoryOverridden ? 'YES' : 'NO'}">NO</td>
+                        <td>
+                            <div class="actions-row">
+                                <a th:href="@{/missions/{id}/preflight(id=${m.id})}" class="btn btn-sm">PREFLIGHT</a>
+                                <a th:href="@{/missions/{id}/simulator(id=${m.id})}" class="btn btn-amber btn-sm">XS-01 DECK</a>
+                                <a th:href="@{/missions/{id}/evaluation(id=${m.id})}" class="btn btn-sm">REPORT</a>
+                            </div>
+                        </td>
+                    </tr>
+                </tbody>
+            </table>
+        </div>
     </div>
 </body>
 </html>

@@ -1,0 +1,233 @@
+<!DOCTYPE html>
+<html lang="en" xmlns:th="http://www.thymeleaf.org">
+<head>
+    <meta charset="UTF-8">
+    <title th:text="'TECHNICAL MEMORANDUM // ' + ${mission.missionCode}">MISSION EVALUATION</title>
+    <link rel="stylesheet" th:href="@{/css/kessler-crt.css}">
+</head>
+<body>
+    <div class="topbar">
+        <div>
+            <div class="brand-title">KESSLER LABORATORIES // MISSION EVALUATION</div>
+            <div class="brand-sub" th:text="'DOCUMENT NO: ' + ${mission.missionCode} + ' | INTERNAL RESEARCH'">DOC</div>
+        </div>
+        <div class="actions-row no-print">
+            <button type="button" class="btn btn-amber btn-sm" onclick="window.print()">PRINT / PDF</button>
+            <a th:href="@{/missions/preflight}" class="btn btn-sm">NEW MISSION</a>
+            <a th:href="@{/operations}" class="btn btn-sm">OPERATIONS CENTER</a>
+        </div>
+    </div>
+
+    <div class="container" id="eval-root" th:data-mission-id="${mission.id}">
+        <!-- TECHNICAL MEMORANDUM HEADER BLOCK -->
+        <div class="memo-header">
+            <div style="display:flex; justify-content:space-between; align-items:flex-start; flex-wrap:wrap; gap:1rem;">
+                <div>
+                    <div style="color: var(--amber); font-size: 0.85rem; letter-spacing: 2px;">
+                        KESSLER LABORATORIES, INC. — FLIGHT DYNAMICS &amp; CONTROL SYSTEMS
+                    </div>
+                    <h1 style="font-size: 1.5rem; margin-top: 0.25rem; letter-spacing: 2px;">
+                        TECHNICAL MEMORANDUM
+                    </h1>
+                </div>
+                <span class="badge"
+                      th:style="${mission.status.name() == 'RECOVERED'} ? 'border-color: var(--phosphor); color: var(--phosphor); font-size: 0.95rem;'
+                              : (${mission.status.name() == 'LOST'} ? 'border-color: var(--danger); color: var(--danger); font-size: 0.95rem;' : 'font-size: 0.95rem;')"
+                      th:text="'OUTCOME: ' + ${mission.status}">
+                    OUTCOME
+                </span>
+            </div>
+
+            <div class="memo-meta-grid">
+                <div>
+                    <div class="gauge-label">DOCUMENT NO.</div>
+                    <strong th:text="${mission.missionCode}">KSL-XS01-TM-001</strong>
+                </div>
+                <div>
+                    <div class="gauge-label">LAUNCH VEHICLE</div>
+                    <strong th:text="${mission.vehicle.designation}">KSL-X1</strong>
+                </div>
+                <div>
+                    <div class="gauge-label">FLIGHT OPERATOR</div>
+                    <strong th:text="${mission.operator.fullName}">Operator</strong>
+                </div>
+                <div>
+                    <div class="gauge-label">TIMESTAMP</div>
+                    <strong th:text="${#temporals.format(mission.createdAt, 'yyyy-MM-dd HH:mm')}">2026-11-25</strong>
+                </div>
+                <div>
+                    <div class="gauge-label">THEORY OVERRIDE</div>
+                    <strong th:style="${mission.theoryOverridden} ? 'color: var(--danger);' : 'color: var(--phosphor);'"
+                            th:text="${mission.theoryOverridden ? 'YES (MANUAL OVERRIDE)' : 'NO (NOMINAL)'}">NO</strong>
+                </div>
+                <div>
+                    <div class="gauge-label">PEAK ALTITUDE / VELOCITY</div>
+                    <strong style="color: var(--phosphor);"
+                            th:text="${mission.maxAltitudeMeters + ' m / ' + mission.maxVelocityMps + ' m/s'}">0 m / 0 m/s</strong>
+                </div>
+                <div>
+                    <div class="gauge-label">COMPUTED DELTA-V / TWR</div>
+                    <strong th:text="${mission.calculatedDeltaV + ' m/s | TWR ' + mission.calculatedTwr}">0</strong>
+                </div>
+                <div>
+                    <div class="gauge-label">TELEMETRY SAMPLES</div>
+                    <strong th:text="${#lists.size(telemetryLogs)} + ' RECORDS'">0 RECORDS</strong>
+                </div>
+            </div>
+        </div>
+
+        <!-- TELEMETRY OSCILLOSCOPE CHARTS -->
+        <div class="grid-2" style="margin-bottom: 1.5rem;">
+            <div class="panel" style="margin-bottom:0;">
+                <div class="panel-header">FIG 1. ALTITUDE [m] &amp; VELOCITY [m/s] vs TIME</div>
+                <canvas id="chart-alt-vel" class="chart-canvas"></canvas>
+            </div>
+            <div class="panel" style="margin-bottom:0;">
+                <div class="panel-header">FIG 2. FCS-1 CLOS DEVIATION [m] &amp; THROTTLE [%]</div>
+                <canvas id="chart-clos-thr" class="chart-canvas"></canvas>
+            </div>
+        </div>
+
+        <!-- PREFLIGHT ALERTS ARCHIVE -->
+        <div class="panel">
+            <div class="panel-header">SECTION A — PREFLIGHT AUDIT ALERTS</div>
+            <div th:each="alert : ${analysis.alerts}" th:class="'alert-banner ' + ${alert.severity}">
+                <div th:text="${alert.message}">ALERT</div>
+                <div style="font-size: 0.74rem; color: var(--text-muted); margin-top: 0.2rem;">
+                    PARAMETER: <span th:text="${alert.equationName}">EQ</span> |
+                    VALUE: <span th:text="${alert.calculatedValue}">0</span> |
+                    LIMIT: <span th:text="${alert.thresholdValue}">0</span>
+                </div>
+            </div>
+        </div>
+
+        <!-- ARGUS POSTGRESQL TELEMETRY LOG TABLE -->
+        <div class="panel">
+            <div class="panel-header">SECTION B — ARGUS TELEMETRY TAPE LOG (POSTGRESQL)</div>
+            <div th:if="${#lists.isEmpty(telemetryLogs)}" style="color: var(--text-muted);">
+                NO FLIGHT TELEMETRY RECORDED FOR THIS MISSION YET.
+            </div>
+            <div style="max-height: 320px; overflow-y: auto;" th:unless="${#lists.isEmpty(telemetryLogs)}">
+                <table class="data-table">
+                    <thead>
+                        <tr>
+                            <th>T+ [s]</th>
+                            <th>ALTITUDE [m]</th>
+                            <th>VELOCITY [m/s]</th>
+                            <th>FUEL [kg]</th>
+                            <th>CLOS DEV [m]</th>
+                            <th>THROTTLE [%]</th>
+                            <th>FCS-1 EVENT / COMMAND</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        <tr th:each="logItem : ${telemetryLogs}">
+                            <td th:text="${logItem.flightTimeSec}">0.0</td>
+                            <td th:text="${logItem.altitudeMeters}">0.0</td>
+                            <td th:text="${logItem.velocityMps}">0.0</td>
+                            <td th:text="${logItem.fuelRemainingKg}">0.0</td>
+                            <td th:text="${logItem.closDeviationMeters}">0.0</td>
+                            <td th:text="${logItem.throttlePercent}">0.0</td>
+                            <td style="color: var(--amber);" th:text="${logItem.operatorCommand}">HOLD</td>
+                        </tr>
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        document.addEventListener("DOMContentLoaded", async () => {
+            const root = document.getElementById("eval-root");
+            const missionId = root.dataset.missionId;
+
+            const response = await fetch(`/api/argus/missions/${missionId}/telemetry`, { credentials: "same-origin" });
+            const points = await response.json();
+
+            function drawDualChart(canvasId, seriesA, seriesB) {
+                const canvas = document.getElementById(canvasId);
+                const rect = canvas.getBoundingClientRect();
+                canvas.width = Math.max(300, Math.floor(rect.width));
+                canvas.height = 240;
+                const ctx = canvas.getContext("2d");
+                const w = canvas.width;
+                const h = canvas.height;
+
+                ctx.fillStyle = "#050907";
+                ctx.fillRect(0, 0, w, h);
+
+                if (!points || points.length < 2) {
+                    ctx.fillStyle = "#789182";
+                    ctx.font = "12px Courier New";
+                    ctx.fillText("INSUFFICIENT TELEMETRY POINTS FOR GRAPH", 24, h / 2);
+                    return;
+                }
+
+                const pad = { top: 28, right: 18, bottom: 26, left: 46 };
+                const plotW = w - pad.left - pad.right;
+                const plotH = h - pad.top - pad.bottom;
+
+                // BACKGROUND GRID
+                ctx.strokeStyle = "rgba(51, 255, 102, 0.12)";
+                ctx.lineWidth = 1;
+                for (let i = 0; i <= 4; i++) {
+                    const y = pad.top + (plotH / 4) * i;
+                    ctx.beginPath();
+                    ctx.moveTo(pad.left, y);
+                    ctx.lineTo(w - pad.right, y);
+                    ctx.stroke();
+                }
+
+                const maxTime = Math.max(1, points[points.length - 1].flightTimeSec);
+
+                function plotSeries(cfg) {
+                    const vals = points.map(cfg.getter);
+                    const minV = cfg.fixedMin !== undefined ? cfg.fixedMin : Math.min(0, ...vals);
+                    const maxV = cfg.fixedMax !== undefined ? cfg.fixedMax : Math.max(1, ...vals);
+                    const span = Math.max(0.01, maxV - minV);
+
+                    ctx.strokeStyle = cfg.color;
+                    ctx.lineWidth = 2;
+                    ctx.beginPath();
+                    points.forEach((p, idx) => {
+                        const x = pad.left + (p.flightTimeSec / maxTime) * plotW;
+                        const y = pad.top + plotH - ((cfg.getter(p) - minV) / span) * plotH;
+                        if (idx === 0) ctx.moveTo(x, y);
+                        else ctx.lineTo(x, y);
+                    });
+                    ctx.stroke();
+
+                    return { minV, maxV };
+                }
+
+                const rangeA = plotSeries(seriesA);
+                plotSeries(seriesB);
+
+                // AXIS LABELS & LEGEND
+                ctx.font = "11px Courier New";
+                ctx.fillStyle = seriesA.color;
+                ctx.fillText(`${seriesA.label} (MAX ${rangeA.maxV.toFixed(0)})`, pad.left, 16);
+                ctx.fillStyle = seriesB.color;
+                ctx.fillText(seriesB.label, w - 165, 16);
+                ctx.fillStyle = "#789182";
+                ctx.fillText("T+0s", pad.left, h - 8);
+                ctx.fillText(`T+${maxTime.toFixed(1)}s`, w - 68, h - 8);
+                ctx.fillText(rangeA.maxV.toFixed(0), 4, pad.top + 4);
+                ctx.fillText(rangeA.minV.toFixed(0), 4, pad.top + plotH);
+            }
+
+            drawDualChart(
+                "chart-alt-vel",
+                { label: "ALTITUDE [m]", color: "#33ff66", getter: (p) => p.altitudeMeters },
+                { label: "VELOCITY [m/s]", color: "#ffb000", getter: (p) => p.velocityMps }
+            );
+
+            drawDualChart(
+                "chart-clos-thr",
+                { label: "CLOS DEV [m]", color: "#33ff66", getter: (p) => p.closDeviationMeters },
+                { label: "THROTTLE [%]", color: "#ffb000", getter: (p) => p.throttlePercent, fixedMin: 0, fixedMax: 100 }
+            );
+        });
+    </script>
+</body>
+</html>
