@@ -2,47 +2,120 @@
 <html lang="en" xmlns:th="http://www.thymeleaf.org">
 <head>
     <meta charset="UTF-8">
-    <title>KESSLER LABORATORIES // SECURITY CLEARANCE</title>
+    <title>KESSLER LABORATORIES // KSL-CR80 SECURITY CLEARANCE</title>
     <link rel="stylesheet" th:href="@{/css/kessler-crt.css}">
 </head>
 <body>
     <div class="topbar">
         <div>
             <div class="brand-title">KESSLER LABORATORIES, INC.</div>
-            <div class="brand-sub">PROJECT PIONEER // PROGRAM ID: KSL-PNR-01</div>
+            <div class="brand-sub">PROJECT PIONEER // KSL-CR80 OPTICAL PUNCH CARD READER</div>
         </div>
-        <span class="badge">INTERNAL RESEARCH</span>
-    </div>
-
-    <div class="container" style="max-width: 480px; margin-top: 4rem;">
-        <div class="panel">
-            <div class="panel-header">SYSTEM XS-01 // OPERATOR AUTHORIZATION</div>
-
-            <div th:if="${param.error}" class="alert-error">
-                ACCESS DENIED: INVALID CREDENTIALS
-            </div>
-            <div th:if="${param.logout}" class="alert-info">
-                SESSION TERMINATED. CLEARANCE REVOKED.
-            </div>
-
-            <form th:action="@{/login}" method="post">
-                <div class="form-group">
-                    <label for="username">OPERATOR ID</label>
-                    <input type="text" id="username" name="username" required autofocus>
-                </div>
-                <div class="form-group">
-                    <label for="password">ACCESS CODE</label>
-                    <input type="password" id="password" name="password" required>
-                </div>
-                <button type="submit" class="btn" style="width: 100%;">AUTHENTICATE</button>
-            </form>
-        </div>
-
-        <div class="panel" style="font-size: 0.8rem; color: var(--text-muted);">
-            <div class="panel-header">AUTHORIZED TEST CREDENTIALS</div>
-            <p>ADMIN: <strong>admin</strong> / <strong>admin123</strong></p>
-            <p>OPERATOR: <strong>operator</strong> / <strong>operator123</strong></p>
+        <div style="display: flex; align-items: center; gap: 0.8rem;">
+            <button type="button" id="btn-audio-toggle" class="btn btn-sm">AUDIO: ON</button>
+            <a th:href="@{/}" class="btn btn-sm">TTY0 TERMINAL</a>
+            <span class="stamp-classified">INTERNAL RESEARCH</span>
         </div>
     </div>
+
+    <div class="container" style="max-width: 1220px; margin-top: 2.5rem;">
+        <div th:if="${param.error}" class="alert-error" id="auth-error-banner">
+            [CARD REJECTED] PARITY CHECK FAILED — INVALID OPERATOR CREDENTIALS
+        </div>
+        <div class="alert-error" id="js-auth-error" style="display: none;">
+            [CARD REJECTED] PARITY CHECK FAILED — INVALID OPERATOR CREDENTIALS
+        </div>
+        <div th:if="${param.logout}" class="alert-info">
+            CLEARANCE CARD EJECTED — SESSION TERMINATED SAFELY.
+        </div>
+
+        <div class="reader-layout">
+            <!-- LEFT: PHYSICAL PUNCH CARD READER UNIT & LIVE HOLLERITH CARD -->
+            <div class="reader-chassis">
+                <div class="panel-header">UNIT KSL-CR80 // OPTICAL CARD VERIFICATION DECK</div>
+
+                <div class="reader-leds">
+                    <div class="led-item"><span id="led-pwr" class="led-dot on-green"></span>POWER</div>
+                    <div class="led-item"><span id="led-ready" class="led-dot on-amber"></span>HOPPER READY</div>
+                    <div class="led-item"><span id="led-read" class="led-dot"></span>OPTICAL READ</div>
+                    <div class="led-item"><span id="led-auth" class="led-dot"></span>CLEARANCE</div>
+                </div>
+
+                <div class="reader-slot-bezel">
+                    ▲ FEED SLOT — INSERT 80-COLUMN CLEARANCE CARD ▲
+                    <div id="reader-scan-beam" class="reader-scan-beam"></div>
+                </div>
+
+                <div class="card-stage">
+                    <div id="punch-card" class="punch-card">
+                        <div class="punch-card-top">
+                            <span>KSL-FORM-80B // SECURITY CLEARANCE</span>
+                            <span>DOC: KSL-PNR-01</span>
+                        </div>
+                        <div id="card-interpreted-text" class="punch-card-interpreted">
+                            ID: [AWAITING INPUT] // KEY: ********
+                        </div>
+                        <canvas id="punch-matrix-canvas" class="punch-matrix-canvas"></canvas>
+                    </div>
+                </div>
+
+                <div id="reader-status-line" style="font-size: 0.78rem; color: var(--text-muted); margin-top: 0.3rem;">
+                    STATUS: STANDBY — TYPE CREDENTIALS TO PUNCH CARD OR SELECT BADGE FROM DESK.
+                </div>
+            </div>
+
+            <!-- RIGHT: KEYPUNCH ENTRY FORM & DESK CLEARANCE CARDS -->
+            <div>
+                <div class="panel">
+                    <div class="panel-header">KEYPUNCH ENTRY (MANUAL)</div>
+
+                    <form id="login-form" th:action="@{/login}" method="post">
+                        <div class="form-group">
+                            <label for="username">OPERATOR ID (COLS 01–24)</label>
+                            <input type="text" id="username" name="username" required autofocus autocomplete="off">
+                        </div>
+                        <div class="form-group">
+                            <label for="password">ACCESS CODE (COLS 25–48)</label>
+                            <input type="password" id="password" name="password" required>
+                        </div>
+                        <button type="submit" id="btn-feed-card" class="btn btn-amber" style="width: 100%;">
+                            FEED CARD INTO KSL-CR80 READER &gt;&gt;
+                        </button>
+                    </form>
+                </div>
+
+                <div class="panel">
+                    <div class="panel-header">AUTHORIZED DESK BADGES (QUICK INSERT)</div>
+                    <p style="font-size: 0.76rem; color: var(--text-muted); margin-bottom: 0.75rem;">
+                        SELECT A PRE-PUNCHED LABORATORY CARD TO LOAD &amp; AUTHENTICATE:
+                    </p>
+
+                    <button type="button" class="desk-badge-btn"
+                            data-user="admin" data-pass="admin123" data-title="DR. ARTHUR KESSLER">
+                        <div style="color: var(--amber); font-weight: bold;">
+                            CARD #001 — DR. ARTHUR KESSLER [LEVEL 1: ADMIN]
+                        </div>
+                        <div style="font-size: 0.75rem; color: var(--text-muted);">
+                            ID: admin | FULL VEHICLE DEVELOPMENT &amp; AVIONICS CLEARANCE
+                        </div>
+                    </button>
+
+                    <button type="button" class="desk-badge-btn"
+                            data-user="operator" data-pass="operator123" data-title="LT. THOMAS VANCE"
+                            style="border-left-color: var(--phosphor); margin-bottom: 0;">
+                        <div style="color: var(--phosphor); font-weight: bold;">
+                            CARD #002 — LT. THOMAS VANCE [LEVEL 2: OPERATOR]
+                        </div>
+                        <div style="font-size: 0.75rem; color: var(--text-muted);">
+                            ID: operator | PREFLIGHT AUDIT &amp; XS-01 FLIGHT CONTROL
+                        </div>
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script th:src="@{/js/kessler-audio.js}"></script>
+    <script th:src="@{/js/punch-card-login.js}"></script>
 </body>
 </html>

@@ -29,7 +29,7 @@ document.addEventListener("DOMContentLoaded", () => {
         }, 120 * (index + 1));
     });
 
-    // SIMULATE COLD-WAR ASSEMBLY-TO-MACHINE-CODE TRANSLATION
+    // SIMULATE 1970S ASSEMBLY-TO-MACHINE-CODE TRANSLATION
     const cpu = asmConsole.dataset.cpu || "KSL-16";
     const rawAsm = (asmConsole.dataset.asm || "").trim();
     const asmLines = rawAsm.split(/\r?\n/).filter(line => line.trim().length > 0);

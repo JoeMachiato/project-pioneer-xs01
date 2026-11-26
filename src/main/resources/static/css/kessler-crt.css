@@ -584,3 +584,302 @@ select {
         background: #fff;
     }
 }
+
+/* CRT POWER-ON OVERLAY & PHOSPHOR FLASH */
+.power-gate {
+    position: fixed;
+    inset: 0;
+    background: radial-gradient(circle at center, #0a120d 0%, #020302 75%);
+    z-index: 90;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 1.4rem;
+    text-align: center;
+    padding: 2rem;
+}
+
+.power-gate.hidden {
+    display: none;
+}
+
+.power-switch-btn {
+    padding: 1.1rem 2.4rem;
+    font-family: inherit;
+    font-size: 1rem;
+    letter-spacing: 3px;
+    color: var(--amber);
+    background: #0b0e0c;
+    border: 2px solid var(--amber);
+    box-shadow: 0 0 24px rgba(255, 176, 0, 0.25), inset 0 0 12px rgba(255, 176, 0, 0.15);
+    cursor: pointer;
+    text-transform: uppercase;
+    transition: all 0.2s ease;
+}
+
+.power-switch-btn:hover {
+    background: var(--amber);
+    color: #000;
+    box-shadow: 0 0 36px rgba(255, 176, 0, 0.55);
+}
+
+.crt-flash-beam {
+    position: fixed;
+    inset: 0;
+    z-index: 95;
+    pointer-events: none;
+    background: #ffffff;
+    opacity: 0;
+}
+
+.crt-flash-beam.ignite {
+    animation: crtBeamWarmup 0.78s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+@keyframes crtBeamWarmup {
+    0% { opacity: 1; transform: scaleX(0.05) scaleY(0.006); background: #ffffff; }
+    35% { opacity: 0.95; transform: scaleX(1.0) scaleY(0.008); background: #c8ffda; }
+    65% { opacity: 0.65; transform: scaleX(1.0) scaleY(1.0); background: #33ff66; }
+    100% { opacity: 0; transform: scaleX(1.0) scaleY(1.0); }
+}
+
+.crt-vignette {
+    position: fixed;
+    inset: 0;
+    pointer-events: none;
+    box-shadow: inset 0 0 110px rgba(0, 0, 0, 0.78);
+    z-index: 40;
+}
+
+.boot-progress-wrap {
+    margin: 0.6rem 0;
+    max-width: 560px;
+}
+
+.boot-progress-bar {
+    height: 10px;
+    border: 1px solid var(--phosphor);
+    background: #040806;
+    overflow: hidden;
+}
+
+.boot-progress-fill {
+    height: 100%;
+    width: 0%;
+    background: var(--phosphor);
+    box-shadow: 0 0 12px var(--phosphor);
+    transition: width 0.25s linear;
+}
+
+/* KSL-CR80 PUNCH CARD READER LOGIN */
+.reader-layout {
+    display: grid;
+    grid-template-columns: 1.25fr 0.95fr;
+    gap: 1.5rem;
+    align-items: start;
+}
+
+@media (max-width: 900px) {
+    .reader-layout {
+        grid-template-columns: 1fr;
+    }
+}
+
+.reader-chassis {
+    background: #0d1310;
+    border: 2px solid var(--border-dim);
+    padding: 1.25rem;
+    position: relative;
+}
+
+.reader-leds {
+    display: flex;
+    gap: 1rem;
+    margin-bottom: 1rem;
+    font-size: 0.72rem;
+    color: var(--text-muted);
+    flex-wrap: wrap;
+}
+
+.led-item {
+    display: flex;
+    align-items: center;
+    gap: 0.4rem;
+}
+
+.led-dot {
+    width: 9px;
+    height: 9px;
+    border-radius: 50%;
+    background: #1b2821;
+    border: 1px solid #354c3f;
+}
+
+.led-dot.on-green {
+    background: var(--phosphor);
+    box-shadow: 0 0 10px var(--phosphor);
+}
+
+.led-dot.on-amber {
+    background: var(--amber);
+    box-shadow: 0 0 10px var(--amber);
+}
+
+.led-dot.on-red {
+    background: var(--danger);
+    box-shadow: 0 0 10px var(--danger);
+}
+
+.reader-slot-bezel {
+    background: #040605;
+    border: 2px solid #2b3f34;
+    padding: 0.45rem 0.8rem;
+    margin-bottom: 0.8rem;
+    text-align: center;
+    font-size: 0.72rem;
+    color: var(--amber);
+    letter-spacing: 2px;
+    position: relative;
+    overflow: hidden;
+}
+
+.reader-scan-beam {
+    position: absolute;
+    left: 0;
+    right: 0;
+    top: 0;
+    height: 3px;
+    background: var(--phosphor);
+    box-shadow: 0 0 14px var(--phosphor);
+    opacity: 0;
+}
+
+.reader-scan-beam.scanning {
+    opacity: 1;
+    animation: opticalScanSweep 0.45s linear infinite alternate;
+}
+
+@keyframes opticalScanSweep {
+    from { transform: translateY(0); }
+    to { transform: translateY(26px); }
+}
+
+.card-stage {
+    perspective: 900px;
+    overflow: hidden;
+    padding: 0.4rem 0 0.8rem;
+}
+
+.punch-card {
+    background: linear-gradient(135deg, #d7cca8 0%, #c6b88d 100%);
+    color: #1c241e;
+    border: 1px solid #8c7f5b;
+    padding: 0.85rem 1rem 0.95rem;
+    position: relative;
+    clip-path: polygon(0 0, calc(100% - 22px) 0, 100% 22px, 100% 100%, 0 100%);
+    box-shadow: 0 8px 22px rgba(0, 0, 0, 0.55);
+    transition: transform 0.85s cubic-bezier(0.4, 0, 0.2, 1), opacity 0.6s ease;
+}
+
+.punch-card.feeding {
+    transform: translateY(-130%) scale(0.97);
+    opacity: 0.15;
+}
+
+.punch-card-top {
+    display: flex;
+    justify-content: space-between;
+    font-size: 0.72rem;
+    font-weight: bold;
+    letter-spacing: 1px;
+    border-bottom: 1px solid rgba(28, 36, 30, 0.35);
+    padding-bottom: 0.35rem;
+    margin-bottom: 0.45rem;
+}
+
+.punch-card-interpreted {
+    font-size: 0.78rem;
+    font-weight: bold;
+    color: #14361d;
+    letter-spacing: 1.5px;
+    margin-bottom: 0.45rem;
+    min-height: 1.2rem;
+}
+
+.punch-matrix-canvas {
+    display: block;
+    width: 100%;
+    height: 126px;
+    background: rgba(255, 252, 236, 0.28);
+    border: 1px solid rgba(28, 36, 30, 0.25);
+}
+
+.desk-badge-btn {
+    width: 100%;
+    text-align: left;
+    padding: 0.75rem 0.9rem;
+    background: #0a100c;
+    border: 1px solid var(--border-dim);
+    border-left: 4px solid var(--amber);
+    color: var(--text-main);
+    font-family: inherit;
+    cursor: pointer;
+    margin-bottom: 0.65rem;
+    transition: border-color 0.2s, background 0.2s;
+}
+
+.desk-badge-btn:hover {
+    background: #131d17;
+    border-color: var(--phosphor);
+}
+
+.stamp-classified {
+    display: inline-block;
+    border: 2px solid var(--danger);
+    color: var(--danger);
+    padding: 0.15rem 0.55rem;
+    font-size: 0.72rem;
+    letter-spacing: 2px;
+    transform: rotate(-3deg);
+    opacity: 0.85;
+}
+
+/* PROPORTIONAL UI SCALE-UP FOR DESKTOP MONITORS */
+html {
+    font-size: 17.5px;
+}
+
+.container {
+    max-width: 1260px;
+}
+
+.reader-chassis {
+    padding: 1.55rem;
+}
+
+.punch-card {
+    padding: 1.05rem 1.2rem 1.15rem;
+}
+
+.punch-matrix-canvas {
+    height: 156px;
+}
+
+.punch-card.rejected {
+    animation: cardRejectShake 0.45s ease-in-out;
+    box-shadow: 0 0 26px rgba(255, 59, 48, 0.55);
+}
+
+@keyframes cardRejectShake {
+    0%, 100% { transform: translateX(0); }
+    20% { transform: translateX(-10px); }
+    40% { transform: translateX(10px); }
+    60% { transform: translateX(-7px); }
+    80% { transform: translateX(7px); }
+}
+
+.terminal-screen {
+    font-size: 1.02rem;
+    padding: 1.75rem 2rem;
+}

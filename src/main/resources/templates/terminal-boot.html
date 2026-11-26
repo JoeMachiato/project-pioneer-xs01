@@ -2,13 +2,40 @@
 <html lang="en" xmlns:th="http://www.thymeleaf.org">
 <head>
     <meta charset="UTF-8">
-    <title>KESSLER LABORATORIES // TTY0 — THOMPSON SHELL</title>
+    <title>KESSLER LABORATORIES // TTY0 — KSL-UNIX V6</title>
     <link rel="stylesheet" th:href="@{/css/kessler-crt.css}">
 </head>
 <body class="crt-body">
+    <div id="crt-flash" class="crt-flash-beam"></div>
+    <div class="crt-vignette"></div>
+
+    <!-- PHYSICAL MAINFRAME POWER GATE (UNLOCKS WEB AUDIO SYNTHESIZER) -->
+    <div id="power-gate" class="power-gate">
+        <div style="color: var(--text-muted); font-size: 0.8rem; letter-spacing: 3px;">
+            KESSLER LABORATORIES, INC. — MURRAY HILL EXPERIMENTAL DIVISION
+        </div>
+        <div style="color: var(--phosphor); font-size: 1.55rem; letter-spacing: 4px; font-weight: bold;">
+            KSL-16 MAINFRAME TERMINAL [TTY0]
+        </div>
+        <div style="color: var(--text-muted); font-size: 0.82rem; max-width: 520px;">
+            CRT PHOSPHOR TUBE COLD. ENGAGE MAIN POWER BUS TO INITIALIZE THOMPSON SHELL AND AUDIO TELEMETRY.
+        </div>
+        <button type="button" id="btn-power-on" class="power-switch-btn">
+            [ ENGAGE MAIN POWER ]
+        </button>
+        <div style="font-size: 0.75rem; color: var(--text-muted);">
+            PRESS [ENTER] TO POWER ON &nbsp;|&nbsp; PRESS [ESC] TO BYPASS DIRECTLY TO SECURITY CLEARANCE
+        </div>
+    </div>
+
     <div class="terminal-header">
-        <span>KESSLER LABORATORIES, INC. — KSL-16 MAINFRAME (TTY0)</span>
-        <span>PRESS [ESC] TO BYPASS TO LOGIN</span>
+        <span>KESSLER LABORATORIES, INC. — KSL-16 MAINFRAME (TTY0) // 1975</span>
+        <div style="display: flex; gap: 1rem; align-items: center;">
+            <button type="button" id="btn-audio-toggle" class="btn btn-sm" style="padding: 0.15rem 0.5rem;">
+                AUDIO: ON
+            </button>
+            <span>[ESC] BYPASS</span>
+        </div>
     </div>
 
     <div id="terminal"
@@ -20,17 +47,17 @@
 
         <div id="terminal-output"></div>
 
-        <div id="input-row" class="terminal-input-row">
+        <div id="input-row" class="terminal-input-row" style="display: none;">
             <span class="terminal-prompt">%</span>
             <input type="text"
                    id="terminal-input"
                    class="terminal-input"
                    autocomplete="off"
-                   spellcheck="false"
-                   autofocus>
+                   spellcheck="false">
         </div>
     </div>
 
+    <script th:src="@{/js/kessler-audio.js}"></script>
     <script th:src="@{/js/cli-boot.js}"></script>
 </body>
 </html>
