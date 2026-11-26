@@ -5,6 +5,8 @@ class KesslerAudioEngine {
         this.reverbBus = null;
         this.humNode = null;
         this.muted = localStorage.getItem("kessler_audio_muted") === "true";
+        this.briefingGain = null;
+        this.briefingNodes = [];
     }
 
     init() {
@@ -231,6 +233,213 @@ class KesslerAudioEngine {
         [293.66, 369.99, 440.00, 587.33].forEach((freq, idx) => {
             this.playWarmBrassVoice(now + idx * 0.055, freq, 1.45, 0.11);
         });
+    }
+
+    // DARK ANALOG BRASS & DRIVING SYNTH BRIEFING THEME (C MINOR)
+    playPilotBriefingTheme(isOverride = false) {
+        if (!this.init()) return;
+        this.stopBriefingTheme(0.05);
+
+        const now = this.ctx.currentTime;
+        const bus = this.ctx.createGain();
+        bus.gain.setValueAtTime(0.0001, now);
+        bus.gain.linearRampToValueAtTime(0.9, now + 0.15);
+        bus.connect(this.dryBus);
+        bus.connect(this.reverbBus);
+        this.briefingGain = bus;
+
+        const registerNode = (node) => {
+            this.briefingNodes.push(node);
+            return node;
+        };
+
+        const playHeavyBrass = (start, freq, dur, vol, cutoffPeak = 1450) => {
+            [-8, 0, 8].forEach((detune, idx) => {
+                const osc = registerNode(this.ctx.createOscillator());
+                const filter = this.ctx.createBiquadFilter();
+                const gain = this.ctx.createGain();
+
+                osc.type = idx === 1 ? "square" : "sawtooth";
+                osc.frequency.setValueAtTime(freq, start);
+                osc.detune.value = detune;
+
+                filter.type = "lowpass";
+                filter.Q.value = 3.2;
+                filter.frequency.setValueAtTime(160, start);
+                filter.frequency.exponentialRampToValueAtTime(cutoffPeak, start + Math.min(0.6, dur * 0.45));
+                filter.frequency.exponentialRampToValueAtTime(340, start + dur);
+
+                gain.gain.setValueAtTime(0.0001, start);
+                gain.gain.linearRampToValueAtTime(vol / 3, start + 0.12);
+                gain.gain.setValueAtTime((vol / 3) * 0.85, start + dur * 0.72);
+                gain.gain.exponentialRampToValueAtTime(0.0001, start + dur);
+
+                osc.connect(filter);
+                filter.connect(gain);
+                gain.connect(bus);
+
+                osc.start(start);
+                osc.stop(start + dur + 0.08);
+            });
+        };
+
+        const playLeadNote = (start, freq, dur, vol, slideFrom = null) => {
+            const osc = registerNode(this.ctx.createOscillator());
+            const sub = registerNode(this.ctx.createOscillator());
+            const filter = this.ctx.createBiquadFilter();
+            const gain = this.ctx.createGain();
+
+            osc.type = "sawtooth";
+            sub.type = "triangle";
+            if (slideFrom) {
+                osc.frequency.setValueAtTime(slideFrom, start);
+                osc.frequency.exponentialRampToValueAtTime(freq, start + 0.09);
+            } else {
+                osc.frequency.setValueAtTime(freq, start);
+            }
+            sub.frequency.setValueAtTime(freq * 0.5, start);
+
+            filter.type = "lowpass";
+            filter.Q.value = 4.0;
+            filter.frequency.setValueAtTime(520, start);
+            filter.frequency.exponentialRampToValueAtTime(2400, start + 0.14);
+            filter.frequency.exponentialRampToValueAtTime(880, start + dur);
+
+            gain.gain.setValueAtTime(0.0001, start);
+            gain.gain.linearRampToValueAtTime(vol, start + 0.03);
+            gain.gain.exponentialRampToValueAtTime(0.0001, start + dur);
+
+            osc.connect(filter);
+            sub.connect(filter);
+            filter.connect(gain);
+            gain.connect(bus);
+
+            osc.start(start);
+            sub.start(start);
+            osc.stop(start + dur + 0.06);
+            sub.stop(start + dur + 0.06);
+        };
+
+        const playBassPulse = (start, freq, dur, vol) => {
+            const osc = registerNode(this.ctx.createOscillator());
+            const filter = this.ctx.createBiquadFilter();
+            const gain = this.ctx.createGain();
+
+            osc.type = "sawtooth";
+            osc.frequency.setValueAtTime(freq, start);
+
+            filter.type = "lowpass";
+            filter.Q.value = 2.4;
+            filter.frequency.setValueAtTime(480, start);
+            filter.frequency.exponentialRampToValueAtTime(140, start + dur);
+
+            gain.gain.setValueAtTime(0.0001, start);
+            gain.gain.linearRampToValueAtTime(vol, start + 0.015);
+            gain.gain.exponentialRampToValueAtTime(0.0001, start + dur);
+
+            osc.connect(filter);
+            filter.connect(gain);
+            gain.connect(bus);
+
+            osc.start(start);
+            osc.stop(start + dur + 0.04);
+        };
+
+        // PHASE 1: OMINOUS LOW ANALOG HORN SWELL (0.0s - 2.3s)
+        const rootScale = isOverride ? 0.9438 : 1.0; // SLIGHTLY DARKER HALF-STEP SHIFT ON OVERRIDE
+        playHeavyBrass(now + 0.05, 65.41 * rootScale, 2.3, 0.34, 920);   // C2
+        playHeavyBrass(now + 0.20, 130.81 * rootScale, 2.1, 0.24, 1180); // C3
+        playHeavyBrass(now + 0.65, 196.00 * rootScale, 1.7, 0.16, 1320); // G3
+
+        // PHASE 2: HEAVY STEPPING ANALOG MOTIF (2.3s - 5.1s)
+        const introMotif = [
+            { t: 2.30, f: 261.63, d: 0.45, slide: 233.08 }, // C4
+            { t: 2.80, f: 311.13, d: 0.42, slide: null },   // Eb4
+            { t: 3.28, f: 293.66, d: 0.38, slide: null },   // D4
+            { t: 3.72, f: 261.63, d: 0.55, slide: null },   // C4
+            { t: 4.35, f: 196.00, d: 0.72, slide: 233.08 }  // G3
+        ];
+        introMotif.forEach((n) => {
+            playLeadNote(now + n.t, n.f * rootScale, n.d, 0.14, n.slide ? n.slide * rootScale : null);
+        });
+        playHeavyBrass(now + 2.30, 65.41 * rootScale, 2.7, 0.28, 760);
+
+        // PHASE 3: DRIVING CINEMATIC PROGRESSION (5.1s - 12.2s)
+        const bars = [
+            { bass: 65.41, chord: [130.81, 155.56, 196.00], lead: [311.13, 349.23, 392.00, 311.13] }, // Cm
+            { bass: 51.91, chord: [103.83, 130.81, 155.56], lead: [392.00, 349.23, 311.13, 261.63] }, // Ab
+            { bass: 58.27, chord: [116.54, 146.83, 174.61], lead: [293.66, 349.23, 392.00, 466.16] }, // Bb
+            { bass: 49.00, chord: [123.47, 146.83, 196.00], lead: [392.00, 349.23, 293.66, 246.94] }  // G
+        ];
+
+        const barDur = 1.6;
+        bars.forEach((bar, barIdx) => {
+            const barStart = now + 5.1 + barIdx * barDur;
+
+            // PULSING 8TH-NOTE ANALOG BASSLINE
+            for (let step = 0; step < 8; step++) {
+                const stepTime = barStart + step * (barDur / 8);
+                const octaveJump = step % 2 === 1 ? 2.0 : 1.0;
+                playBassPulse(stepTime, bar.bass * octaveJump * rootScale, 0.18, 0.22);
+            }
+
+            // LAYERED SYNTH BRASS CHORD PAD
+            bar.chord.forEach((freq) => {
+                playHeavyBrass(barStart, freq * rootScale, barDur * 0.96, 0.14, 1750);
+            });
+
+            // HEROIC MELODIC HOOK ON QUARTER BEATS
+            bar.lead.forEach((freq, beatIdx) => {
+                playLeadNote(barStart + beatIdx * (barDur / 4), freq * rootScale, 0.36, 0.12);
+            });
+        });
+
+        // FINAL SUSTAINED LAUNCH-READY RESOLUTION CHORD (11.5s - 14.2s)
+        const finale = now + 5.1 + bars.length * barDur;
+        [65.41, 130.81, 196.00, 261.63, 311.13, 392.00].forEach((freq, idx) => {
+            playHeavyBrass(finale, freq * rootScale, 2.7, idx === 0 ? 0.28 : 0.13, 2200);
+        });
+    }
+
+    stopBriefingTheme(fadeSec = 0.4) {
+        if (!this.ctx || !this.briefingGain) return;
+        const now = this.ctx.currentTime;
+        const gainNode = this.briefingGain;
+        const nodesToStop = this.briefingNodes;
+        this.briefingGain = null;
+        this.briefingNodes = [];
+
+        try {
+            gainNode.gain.cancelScheduledValues(now);
+            gainNode.gain.setValueAtTime(Math.max(0.0001, gainNode.gain.value), now);
+            gainNode.gain.exponentialRampToValueAtTime(0.0001, now + fadeSec);
+        } catch {
+            // IGNORE ALREADY-DISPOSED AUDIO PARAM
+        }
+
+        setTimeout(() => {
+            nodesToStop.forEach((n) => {
+                try { n.stop(); } catch {}
+            });
+        }, Math.ceil(fadeSec * 1000) + 60);
+    }
+
+    playEkgBeep(stressed = false) {
+        if (!this.init()) return;
+        const now = this.ctx.currentTime;
+        this.playTone(now, stressed ? 1180 : 940, stressed ? 1180 : 940, 0.045, "sine", 0.045, false);
+    }
+
+    playGoCheckTone(isOverrideWarning = false) {
+        if (!this.init()) return;
+        const now = this.ctx.currentTime;
+        if (isOverrideWarning) {
+            this.playTone(now, 240, 180, 0.22, "sawtooth", 0.2, false);
+            this.playTone(now + 0.14, 180, 140, 0.22, "square", 0.16, false);
+        } else {
+            this.playTone(now, 880, 880, 0.06, "triangle", 0.11, true);
+            this.playTone(now + 0.07, 1318.5, 1318.5, 0.1, "triangle", 0.11, true);
+        }
     }
 
     playBellNote(startTime, freq, duration, volume) {

@@ -6,6 +6,170 @@
     <link rel="stylesheet" th:href="@{/css/kessler-crt.css}">
 </head>
 <body>
+    <!-- FULLSCREEN PILOT BRIEFING & CORE MEMORY LOAD SEQUENCE -->
+    <div id="briefing-overlay"
+         class="briefing-overlay hidden"
+         th:data-mission-code="${mission.missionCode}"
+         th:data-vehicle="${mission.vehicle.designation}"
+         th:data-cpu="${mission.vehicle.avionicsUnit != null ? mission.vehicle.avionicsUnit.cpuArchitecture : 'KSL-16 Core Memory'}"
+         th:data-unit="${mission.vehicle.avionicsUnit != null ? mission.vehicle.avionicsUnit.unitDesignation : 'FCS-1'}"
+         th:data-clos-gain="${mission.vehicle.avionicsUnit != null ? mission.vehicle.avionicsUnit.closGain : 1.0}"
+         th:data-asm="${mission.vehicle.avionicsUnit != null ? mission.vehicle.avionicsUnit.asmFirmwareCode : ''}"
+         th:data-operator-name="${mission.operator != null ? mission.operator.fullName : 'Flight Operator'}"
+         th:data-operator-role="${mission.operator != null ? mission.operator.clearanceLevel : 'OPERATOR'}"
+         th:data-override="${mission.theoryOverridden}"
+         th:data-twr="${mission.calculatedTwr}"
+         th:data-deltav="${mission.calculatedDeltaV}"
+         th:data-maxq="${mission.vehicle.maxQLimitKpa}"
+         th:data-drymass="${mission.vehicle.dryMassKg}"
+         th:data-fuel="${mission.loadedFuelKg}"
+         th:data-status="${mission.status}">
+
+        <div class="briefing-topbar">
+            <div>
+                <div class="brand-title">KESSLER LABORATORIES // FLIGHT READINESS &amp; CORE LOAD</div>
+                <div class="brand-sub"
+                     th:text="'MISSION: ' + ${mission.missionCode} + ' | VEHICLE: ' + ${mission.vehicle.designation} + (${mission.theoryOverridden} ? ' | [WARNING: MANUAL OVERRIDE]' : '')">
+                    MISSION BRIEFING
+                </div>
+            </div>
+            <div class="actions-row">
+                <button type="button" id="btn-briefing-audio" class="btn btn-sm">AUDIO: ON</button>
+                <button type="button" id="btn-skip-briefing" class="btn btn-amber btn-sm">SKIP BRIEFING [ESC]</button>
+            </div>
+        </div>
+
+        <div class="briefing-body">
+            <!-- AUDIO-SAFE INITIATION TRIGGER -->
+            <div id="briefing-start-banner" class="briefing-start-banner">
+                <div>
+                    <div style="color: var(--amber); font-weight: bold; letter-spacing: 1.5px;">
+                        PRE-LAUNCH FLIGHT COMPUTER &amp; CREW TELEMETRY STANDING BY
+                    </div>
+                    <div style="font-size: 0.78rem; color: var(--text-muted);">
+                        INITIATE TO UPLOAD FCS-1 ASSEMBLY IMAGE INTO FERRITE CORE MEMORY AND POLL FLIGHT STATIONS.
+                    </div>
+                </div>
+                <button type="button" id="btn-start-briefing" class="btn btn-amber">
+                    [ INITIATE CORE LOAD &amp; CREW BRIEFING ] (ENTER)
+                </button>
+            </div>
+
+            <div class="briefing-grid">
+                <!-- LEFT: FULL EXPANDED ASSEMBLY & MACHINE CODE STREAM -->
+                <div class="briefing-card">
+                    <div class="panel-header" style="margin-bottom: 0.6rem;">
+                        1. FCS-1 FIRMWARE IMAGE //
+                        <span th:text="${mission.vehicle.avionicsUnit != null ? mission.vehicle.avionicsUnit.unitDesignation : 'FCS-1'}">FCS-1</span>
+                    </div>
+                    <div id="briefing-asm-dump" class="asm-full-dump">
+                        <div style="color: var(--text-muted);">AWAITING CORE MEMORY UPLOAD INITIATION...</div>
+                    </div>
+                </div>
+
+                <!-- CENTER: LIVE CPU REGISTERS, 8x8 FERRITE CORE MATRIX & AIRFRAME BLUEPRINT -->
+                <div class="briefing-card">
+                    <div class="panel-header" style="margin-bottom: 0.6rem;">
+                        2. CPU REGISTERS &amp; FERRITE CORE BANK
+                    </div>
+                    <div class="reg-grid">
+                        <div class="reg-box"><span class="reg-name">AX</span><span id="reg-ax" class="reg-val">0x0000</span></div>
+                        <div class="reg-box"><span class="reg-name">BX</span><span id="reg-bx" class="reg-val">0x0000</span></div>
+                        <div class="reg-box"><span class="reg-name">CX</span><span id="reg-cx" class="reg-val">0x0000</span></div>
+                        <div class="reg-box"><span class="reg-name">DX</span><span id="reg-dx" class="reg-val">0x0000</span></div>
+                        <div class="reg-box"><span class="reg-name">IP</span><span id="reg-ip" class="reg-val">0x0080</span></div>
+                        <div class="reg-box"><span class="reg-name">SP</span><span id="reg-sp" class="reg-val">0xFFFE</span></div>
+                    </div>
+
+                    <div style="display:flex; justify-content:space-between; font-size:0.72rem; color:var(--text-muted); margin-bottom:0.35rem;">
+                        <span>FERRITE CORE MATRIX (64 CELLS)</span>
+                        <span id="core-bytes-loaded" style="color: var(--phosphor);">0 BYTES</span>
+                    </div>
+                    <div id="core-memory-matrix" class="core-matrix"></div>
+
+                    <div style="font-size:0.72rem; color:var(--text-muted); margin-bottom:0.3rem;">
+                        VEHICLE STRUCTURAL PROFILE
+                    </div>
+                    <canvas id="briefing-blueprint-canvas" class="blueprint-canvas"></canvas>
+                </div>
+
+                <!-- RIGHT: FLIGHT CREW DOSSIER & LIVE CARDIAC EKG -->
+                <div class="briefing-card">
+                    <div class="panel-header" style="margin-bottom: 0.6rem;">
+                        3. FLIGHT OPERATOR BIOMEDICAL TELEMETRY
+                    </div>
+
+                    <div class="pilot-header-row">
+                        <canvas id="pilot-portrait-canvas" class="pilot-portrait-canvas"></canvas>
+                        <div style="font-size: 0.8rem;">
+                            <div style="color: var(--text-muted); font-size: 0.7rem;">ASSIGNED OPERATOR</div>
+                            <div style="color: var(--phosphor); font-weight: bold; font-size: 0.95rem; margin-bottom: 0.45rem;"
+                                 th:text="${mission.operator != null ? mission.operator.fullName : 'Flight Operator'}">
+                                Lt. Thomas Vance
+                            </div>
+                            <div style="color: var(--text-muted); font-size: 0.7rem;">CLEARANCE LEVEL</div>
+                            <div style="color: var(--amber); margin-bottom: 0.45rem;"
+                                 th:text="${mission.operator != null ? mission.operator.clearanceLevel : 'OPERATOR'}">
+                                OPERATOR
+                            </div>
+                            <div style="color: var(--text-muted); font-size: 0.7rem;">SUIT PRESSURE / O2</div>
+                            <div>3.8 PSI &nbsp;|&nbsp; 100% O2</div>
+                        </div>
+                    </div>
+
+                    <div style="display:flex; justify-content:space-between; align-items:center; font-size:0.74rem; margin-bottom:0.3rem;">
+                        <span style="color: var(--text-muted);">CH-2 BIOMEDICAL EKG TRACE</span>
+                        <strong id="pilot-bpm" style="color: var(--phosphor);">74 BPM</strong>
+                    </div>
+                    <canvas id="pilot-ekg-canvas" class="ekg-canvas"></canvas>
+
+                    <div style="font-size: 0.74rem; color: var(--text-muted); border-top: 1px solid var(--border-dim); padding-top: 0.55rem;">
+                        <div>CPU TARGET: <strong style="color: var(--text-main);"
+                                th:text="${mission.vehicle.avionicsUnit != null ? mission.vehicle.avionicsUnit.cpuArchitecture : 'KSL-16'}">KSL-16</strong></div>
+                        <div>THEORY AUDIT:
+                            <strong th:style="${mission.theoryOverridden} ? 'color: var(--danger);' : 'color: var(--phosphor);'"
+                                    th:text="${mission.theoryOverridden ? 'OVERRIDDEN (HIGH STRESS)' : 'NOMINAL ENVELOPE'}">NOMINAL</strong>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- BOTTOM: FLIGHT DIRECTOR GO / NO-GO POLLING BAR -->
+            <div class="briefing-card" style="padding: 0.85rem 1rem;">
+                <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:0.65rem; flex-wrap:wrap; gap:0.5rem;">
+                    <div class="panel-header" style="margin:0; border:none; padding:0;">
+                        4. FLIGHT DIRECTOR GO / NO-GO STATION POLL
+                    </div>
+                    <button type="button" id="btn-proceed-pad" class="btn" disabled>
+                        AWAITING FLIGHT DIRECTOR POLL...
+                    </button>
+                </div>
+                <div class="gonogo-bar">
+                    <div id="st-prop" class="station-lamp">
+                        <div>PROPULSION</div>
+                        <div class="station-status">STANDBY</div>
+                    </div>
+                    <div id="st-fcs" class="station-lamp">
+                        <div>FCS-1 CORE</div>
+                        <div class="station-status">STANDBY</div>
+                    </div>
+                    <div id="st-argus" class="station-lamp">
+                        <div>ARGUS LINK</div>
+                        <div class="station-status">STANDBY</div>
+                    </div>
+                    <div id="st-biomed" class="station-lamp">
+                        <div>BIOMEDICAL</div>
+                        <div class="station-status">STANDBY</div>
+                    </div>
+                    <div id="st-safety" class="station-lamp">
+                        <div>RANGE SAFETY</div>
+                        <div class="station-status">STANDBY</div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
     <div class="topbar">
         <div>
             <div class="brand-title">KESSLER LABORATORIES // XS-01 SIMULATOR DECK</div>
@@ -15,6 +179,7 @@
             </div>
         </div>
         <div class="actions-row">
+            <button type="button" id="btn-replay-briefing" class="btn btn-sm">REPLAY BRIEFING</button>
             <a th:href="@{/missions/{id}/evaluation(id=${mission.id})}" class="btn btn-amber btn-sm">
                 TECHNICAL MEMORANDUM
             </a>
@@ -142,6 +307,8 @@
         </div>
     </div>
 
+    <script th:src="@{/js/kessler-audio.js}"></script>
+    <script th:src="@{/js/pilot-briefing.js}"></script>
     <script th:src="@{/js/xs01-oscilloscope.js}"></script>
     <script th:src="@{/js/fcs1-clos-control.js}"></script>
 </body>

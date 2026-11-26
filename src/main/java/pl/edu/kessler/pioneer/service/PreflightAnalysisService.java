@@ -81,9 +81,13 @@ public class PreflightAnalysisService {
                 .orElseThrow(() -> new IllegalArgumentException("Mission not found: ID " + missionId));
 
         Vehicle vehicle = mission.getVehicle();
-        // FORCE INITIALIZATION OF LAZY AVIONICS FOR THYMELEAF VIEW
+        // FORCE INITIALIZATION OF LAZY AVIONICS AND OPERATOR FOR THYMELEAF VIEWS
         if (vehicle.getAvionicsUnit() != null) {
             vehicle.getAvionicsUnit().getAsmFirmwareCode();
+        }
+        if (mission.getOperator() != null) {
+            mission.getOperator().getFullName();
+            mission.getOperator().getClearanceLevel();
         }
 
         List<PreflightAlert> alerts = alertRepository.findByMissionId(missionId);
