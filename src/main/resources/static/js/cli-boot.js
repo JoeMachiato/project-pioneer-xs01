@@ -101,13 +101,46 @@ document.addEventListener("DOMContentLoaded", () => {
             return;
         }
 
-        if (normalized === "cat readme.tm") {
-            printLine("------------------------------------------------------------", "muted");
-            printLine("KESSLER LABORATORIES, INC. — TECHNICAL MEMORANDUM", "amber");
-            printLine("DOC NO: KSL-XS01-TM-001 | CLASSIFICATION: INTERNAL RESEARCH");
-            printLine("SUBJECT: XS-01 Experimental Flight Simulation System");
-            printLine("SUBSYSTEMS: FCS-1 (CLOS Guidance), ARGUS (Telemetry Engine)");
-            printLine("------------------------------------------------------------", "muted");
+        if (normalized === "cat" || normalized.startsWith("cat ")) {
+            const parts = trimmed.split(/\s+/);
+            if (parts.length < 2) {
+                printLine("usage: cat file", "muted");
+                return;
+            }
+            const fileName = parts[1].toLowerCase();
+
+            if (fileName === "readme.tm") {
+                printLine("------------------------------------------------------------", "muted");
+                printLine("KESSLER LABORATORIES, INC. — TECHNICAL MEMORANDUM", "amber");
+                printLine("DOC NO: KSL-XS01-TM-001 | CLASSIFICATION: INTERNAL RESEARCH");
+                printLine("SUBJECT: XS-01 Experimental Flight Simulation System");
+                printLine("SUBSYSTEMS: FCS-1 (CLOS Guidance), ARGUS (Telemetry Engine)");
+                printLine("------------------------------------------------------------", "muted");
+            } else if (fileName === "pioneer.rc") {
+                printLine("# /usr/pioneer/pioneer.rc — SYSTEM BOOT SCRIPT", "muted");
+                printLine("mount /dev/pg5434 /var/argus");
+                printLine("load /usr/pioneer/fcs1.asm -> CORE_BANK_0");
+                printLine("exec /usr/pioneer/xs01.bin --clos-mode=MANUAL");
+            } else if (fileName === "fcs1.asm") {
+                printLine("SECTION .TEXT", "amber");
+                printLine("ORG 0x0100");
+                printLine("_CLOS_LOOP:");
+                printLine("    IN  AX, [PORT_RADAR_DEV]");
+                printLine("    MUL AX, [K_CLOS_GAIN]");
+                printLine("    OUT [PORT_GIMBAL_SERVO], AX");
+                printLine("    JMP _CLOS_LOOP");
+            } else if (fileName === "argus.sys") {
+                printLine("ARGUS TELEMETRY DAEMON CONFIG (REV 1.0)", "amber");
+                printLine("ENDPOINT: /api/argus/missions/{id}/step");
+                printLine("STORAGE:  POSTGRESQL 16 (DOCKER PORT 5434)");
+                printLine("LOGGING:  INTERVAL=0.9s + ON_OPERATOR_INPUT");
+            } else if (fileName === "xs01.bin") {
+                printLine("0000000: 7f45 4c46 0101 0100 4b53 4c2d 5853 3031  .ELF....KSL-XS01", "muted");
+                printLine("0000010: e53f 2b3d 54b6 7d69 d0e8 7e1e eb93 d000  .?+=T.}i..~.....", "muted");
+                printLine("[BINARY EXECUTABLE — USE '.START PROCEDURE' TO RUN]", "amber");
+            } else {
+                printLine(`cat: can't open ${parts[1]}`, "danger");
+            }
             return;
         }
 
