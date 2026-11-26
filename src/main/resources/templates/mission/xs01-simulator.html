@@ -8,7 +8,7 @@
 <body>
     <!-- FULLSCREEN PILOT BRIEFING & CORE MEMORY LOAD SEQUENCE -->
     <div id="briefing-overlay"
-         class="briefing-overlay hidden"
+         th:class="${mission.status.name() == 'RECOVERED' or mission.status.name() == 'LOST'} ? 'briefing-overlay hidden' : 'briefing-overlay'"
          th:data-mission-code="${mission.missionCode}"
          th:data-vehicle="${mission.vehicle.designation}"
          th:data-cpu="${mission.vehicle.avionicsUnit != null ? mission.vehicle.avionicsUnit.cpuArchitecture : 'KSL-16 Core Memory'}"
@@ -187,10 +187,12 @@
         </div>
     </div>
 
-    <div class="container" style="max-width: 1240px;"
+    <div class="container sim-container"
          id="simulator-root"
          th:data-mission-id="${mission.id}"
          th:data-initial-status="${mission.status}"
+         th:data-override="${mission.theoryOverridden}"
+         th:data-max-thrust="${mission.vehicle.maxThrustKn}"
          th:data-eval-url="@{/missions/{id}/evaluation(id=${mission.id})}">
 
         <div id="event-strip" class="event-strip amber">
@@ -199,9 +201,33 @@
 
         <div class="sim-grid">
             <!-- LEFT: VECTOR OSCILLOSCOPE -->
+            <!-- LEFT: 3D OPTICAL TRACKING CAM + 2D VECTOR OSCILLOSCOPE -->
             <div>
+                <div class="view-toolbar">
+                    <div class="view-btn-group">
+                        <button type="button" id="btn-view-3d" class="btn btn-sm btn-view-active">
+                            3D OPTICAL TRACKING CAM [V]
+                        </button>
+                        <button type="button" id="btn-view-2d" class="btn btn-sm">
+                            2D VECTOR OSCILLOSCOPE [V]
+                        </button>
+                    </div>
+                    <button type="button" id="btn-cam-mode" class="btn btn-amber btn-sm">
+                        CAM [C]: OPTICAL TRACKER
+                    </button>
+                </div>
+
                 <div class="scope-wrapper">
-                    <canvas id="xs01-canvas" class="scope-canvas"></canvas>
+                    <div id="xs01-3d-stage" class="optical-3d-stage">
+                        <div id="xs01-3d-mount"
+                             th:class="${mission.theoryOverridden} ? 'optical-3d-mount override-grade' : 'optical-3d-mount'"></div>
+                        <div class="optical-film-vignette"></div>
+                        <canvas id="xs01-3d-hud" class="optical-3d-hud"></canvas>
+                    </div>
+
+                    <div id="xs01-2d-stage" style="display: none;">
+                        <canvas id="xs01-canvas" class="scope-canvas"></canvas>
+                    </div>
                 </div>
 
                 <div class="panel" style="margin-top: 1rem; padding: 0.9rem 1.2rem;">
@@ -212,7 +238,8 @@
                         <span><span class="key-hint">Z / 0</span> CUT ENGINE (0%)</span>
                         <span><span class="key-hint">F / 1</span> FULL THRUST (100%)</span>
                         <span><span class="key-hint">SPACE</span> TOWER CATCH ARMS</span>
-                        <span><span class="key-hint">X</span> FTS ABORT</span>
+                        <span><span class="key-hint">V</span> 3D / 2D</span>
+                        <span><span class="key-hint">C</span> CAMERA</span>
                     </div>
                 </div>
             </div>
@@ -307,9 +334,11 @@
         </div>
     </div>
 
+    <script src="https://unpkg.com/three@0.149.0/build/three.min.js"></script>
     <script th:src="@{/js/kessler-audio.js}"></script>
     <script th:src="@{/js/pilot-briefing.js}"></script>
     <script th:src="@{/js/xs01-oscilloscope.js}"></script>
+    <script th:src="@{/js/xs01-three-scene.js}"></script>
     <script th:src="@{/js/fcs1-clos-control.js}"></script>
 </body>
 </html>

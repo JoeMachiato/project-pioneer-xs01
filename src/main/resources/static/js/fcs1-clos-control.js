@@ -1,15 +1,67 @@
 document.addEventListener("DOMContentLoaded", () => {
     const root = document.getElementById("simulator-root");
-    const canvas = document.getElementById("xs01-canvas");
-    if (!root || !canvas) {
+    const canvas2d = document.getElementById("xs01-canvas");
+    if (!root || !canvas2d) {
         return;
     }
 
     const missionId = root.dataset.missionId;
     const initialStatus = root.dataset.initialStatus;
     const evalUrl = root.dataset.evalUrl;
+    const isOverride = root.dataset.override === "true";
+    const maxThrustKn = Number(root.dataset.maxThrust) || 340;
 
-    const scope = new Xs01Oscilloscope(canvas);
+    // 2D VECTOR OSCILLOSCOPE + OPTIONAL 3D THREE.JS OPTICAL TRACKER
+    const scope = new Xs01Oscilloscope(canvas2d);
+    let scene3d = null;
+    let activeView = "2D";
+
+    const stage3d = document.getElementById("xs01-3d-stage");
+    const stage2d = document.getElementById("xs01-2d-stage");
+    const mount3d = document.getElementById("xs01-3d-mount");
+    const hud3d = document.getElementById("xs01-3d-hud");
+    const btnView3d = document.getElementById("btn-view-3d");
+    const btnView2d = document.getElementById("btn-view-2d");
+    const btnCamMode = document.getElementById("btn-cam-mode");
+
+    if (window.THREE && mount3d && hud3d) {
+        try {
+            scene3d = new Xs01ThreeScene(mount3d, hud3d, {
+                override: isOverride,
+                maxThrustKn: maxThrustKn
+            });
+            // EXPOSE INSTANCE FOR STEP 3B TOP GUN WALKOUT CINEMATICS
+            window.xs01Scene3d = scene3d;
+        } catch (err) {
+            console.warn("Three.js WebGL init failed, falling back to 2D oscilloscope:", err);
+        }
+    }
+
+    function setActiveView(mode) {
+        if (mode === "3D" && !scene3d) {
+            mode = "2D";
+        }
+        activeView = mode;
+
+        if (stage3d && stage2d) {
+            stage3d.style.display = mode === "3D" ? "block" : "none";
+            stage2d.style.display = mode === "2D" ? "block" : "none";
+        }
+        if (btnView3d && btnView2d) {
+            btnView3d.classList.toggle("btn-view-active", mode === "3D");
+            btnView2d.classList.toggle("btn-view-active", mode === "2D");
+        }
+        if (btnCamMode) {
+            btnCamMode.style.display = mode === "3D" ? "inline-block" : "none";
+        }
+
+        if (mode === "3D" && scene3d) {
+            scene3d.resize();
+        } else {
+            scope.resize();
+            scope.render(lastKnownState);
+        }
+    }
 
     // DOM GAUGE ELEMENTS
     const elPhase = document.getElementById("hud-phase");
@@ -36,7 +88,6 @@ document.addEventListener("DOMContentLoaded", () => {
     const btnThrottle50 = document.getElementById("btn-thr-50");
     const btnThrottle100 = document.getElementById("btn-thr-100");
 
-    // LIVE CONTROL STATE
     let isRunning = false;
     let isCountingDown = false;
     let currentThrottle = 100;
@@ -44,8 +95,14 @@ document.addEventListener("DOMContentLoaded", () => {
     let pendingAbort = false;
     let lastCommandLabel = "HOLD";
     let tickTimer = null;
+    let lastKnownState = null;
 
     const keysHeld = new Set();
+
+    function setOverlayBoth(text, color = "#33ff66") {
+        scope.setOverlay(text, color);
+        if (scene3d) scene3d.setOverlay(text, color);
+    }
 
     function appendLog(msg) {
         const line = document.createElement("div");
@@ -63,9 +120,8 @@ document.addEventListener("DOMContentLoaded", () => {
     }
 
     function updateHud(state) {
-        if (!state) {
-            return;
-        }
+        if (!state) return;
+        lastKnownState = state;
 
         const gVal = state.gload !== undefined ? state.gload : (state.gLoad || 0);
         const vVel = Number(state.verticalVelocityMps) || 0;
@@ -99,7 +155,6 @@ document.addEventListener("DOMContentLoaded", () => {
         elGLoad.textContent = `${Number(gVal).toFixed(2)} G`;
         elGLoad.className = "gauge-value" + (gVal > 10 ? " danger" : (gVal > 7 ? " amber" : ""));
 
-        // EVENT BANNER STYLING
         elEventStrip.textContent = state.eventMessage || "TELEMETRY ACTIVE";
         elEventStrip.className = "event-strip";
         if (state.status === "LOST" || maxQ > maxQLim * 0.9) {
@@ -108,25 +163,24 @@ document.addEventListener("DOMContentLoaded", () => {
             elEventStrip.classList.add("amber");
         }
 
-        // CATCH WINDOW INDICATOR
         if (state.catchWindowActive) {
             elCatchIndicator.classList.add("active");
             elCatchIndicator.textContent = ">> CATCH WINDOW OPEN — PRESS [SPACE] TO CATCH BOOSTER <<";
-            scope.setOverlay("CATCH WINDOW ACTIVE — TRIGGER ARMS [SPACE]", "#33ff66");
+            setOverlayBoth("CATCH WINDOW ACTIVE — TRIGGER ARMS [SPACE]", "#33ff66");
         } else if (state.status === "RECOVERED") {
             elCatchIndicator.classList.remove("active");
             elCatchIndicator.textContent = "BOOSTER SAFELY RECOVERED BY TOWER ARMS";
-            scope.setOverlay("MISSION SUCCESS — BOOSTER RECOVERED", "#33ff66");
+            setOverlayBoth("MISSION SUCCESS — BOOSTER RECOVERED", "#33ff66");
         } else if (state.status === "LOST") {
             elCatchIndicator.classList.remove("active");
             elCatchIndicator.textContent = "SIGNAL LOST — VEHICLE TERMINATED";
-            scope.setOverlay("SIGNAL LOST — MISSION TERMINATED", "#ff3b30");
+            setOverlayBoth(isOverride ? "SIGNAL LOST // CREW EXPENDED" : "SIGNAL LOST — MISSION TERMINATED", "#ff3b30");
         } else {
             elCatchIndicator.classList.remove("active");
             elCatchIndicator.textContent = state.targetAltitudeReached
                 ? "DESCEND TO 10–150m | SPEED < 40 m/s | CLOS WITHIN ±30m"
                 : "CLIMB ABOVE 2000m TARGET GATE FIRST";
-            scope.setOverlay("", "#33ff66");
+            setOverlayBoth("", "#33ff66");
         }
     }
 
@@ -165,9 +219,7 @@ document.addEventListener("DOMContentLoaded", () => {
     }
 
     async function runTick() {
-        if (!isRunning) {
-            return;
-        }
+        if (!isRunning) return;
 
         const command = computeCurrentCommand();
         try {
@@ -186,6 +238,7 @@ document.addEventListener("DOMContentLoaded", () => {
             scope.pushPoint(state.closDeviationMeters, state.altitudeMeters);
             updateHud(state);
             scope.render(state);
+            if (scene3d) scene3d.updateTelemetry(state);
 
             if (command.commandLabel !== "HOLD") {
                 appendLog(`[T+${state.flightTimeSec.toFixed(1)}s] FCS-1 CMD: ${command.commandLabel}`);
@@ -196,21 +249,18 @@ document.addEventListener("DOMContentLoaded", () => {
                 return;
             }
 
-            // CHAIN NEXT TICK AFTER CURRENT RESPONSE TO PREVENT REQUEST OVERLAP
             tickTimer = setTimeout(runTick, 115);
         } catch (err) {
             isRunning = false;
             setControlsEnabled(false);
             appendLog(`[ERROR] ARGUS TELEMETRY LINK INTERRUPTED: ${err.message}`);
-            scope.setOverlay("ARGUS LINK ERROR", "#ff3b30");
+            setOverlayBoth("ARGUS LINK ERROR", "#ff3b30");
         }
     }
 
     function finalizeFlightUi(state) {
         isRunning = false;
-        if (tickTimer) {
-            clearTimeout(tickTimer);
-        }
+        if (tickTimer) clearTimeout(tickTimer);
         setControlsEnabled(false);
         btnIgnite.style.display = "none";
         btnEval.style.display = "inline-block";
@@ -233,6 +283,10 @@ document.addEventListener("DOMContentLoaded", () => {
             const state = await response.json();
             scope.resetTrail();
             scope.pushPoint(state.closDeviationMeters, state.altitudeMeters);
+            if (scene3d) {
+                scene3d.resetTrail();
+                scene3d.updateTelemetry(state);
+            }
             updateHud(state);
             scope.render(state);
 
@@ -253,18 +307,17 @@ document.addEventListener("DOMContentLoaded", () => {
     }
 
     function startCountdown() {
-        if (isRunning || isCountingDown) {
-            return;
-        }
+        if (isRunning || isCountingDown) return;
         isCountingDown = true;
         btnIgnite.disabled = true;
 
         const counts = ["T-3... PRESSURIZING PROPELLANT TANKS", "T-2... FCS-1 GYROS LOCKED", "T-1... IGNITION SEQUENCE START"];
         counts.forEach((msg, idx) => {
             setTimeout(() => {
-                scope.setOverlay(msg, "#ffb000");
+                setOverlayBoth(msg, "#ffb000");
                 scope.render(null);
                 appendLog(`[COUNTDOWN] ${msg}`);
+                if (window.kesslerAudio) window.kesslerAudio.playTelemetryTick(idx === 2);
             }, idx * 750);
         });
 
@@ -273,6 +326,9 @@ document.addEventListener("DOMContentLoaded", () => {
             fireIgnition();
         }, counts.length * 750);
     }
+
+    // EXPOSE COUNTDOWN HOOK SO STEP 3B WALKOUT CAN TRIGGER LAUNCH AUTOMATICALLY
+    window.xs01StartCountdown = startCountdown;
 
     async function loadArchivedMission() {
         btnIgnite.style.display = "none";
@@ -288,6 +344,10 @@ document.addEventListener("DOMContentLoaded", () => {
             const logs = await logsRes.json();
 
             scope.setTrailFromLogs(logs);
+            if (scene3d) {
+                scene3d.setTrailFromLogs(logs);
+                scene3d.updateTelemetry(state);
+            }
             updateHud(state);
             scope.render(state);
             appendLog(`[ARCHIVE] LOADED ${logs.length} TELEMETRY SAMPLES FROM POSTGRESQL.`);
@@ -296,8 +356,31 @@ document.addEventListener("DOMContentLoaded", () => {
         }
     }
 
-    // KEYBOARD CONTROLS (PREVENT PAGE SCROLLING ON ARROWS AND SPACE)
+    // VIEW SWITCHER & CAMERA BUTTONS
+    if (btnView3d) btnView3d.addEventListener("click", () => setActiveView("3D"));
+    if (btnView2d) btnView2d.addEventListener("click", () => setActiveView("2D"));
+    if (btnCamMode) {
+        btnCamMode.addEventListener("click", () => {
+            if (!scene3d) return;
+            scene3d.cycleCameraMode();
+            btnCamMode.textContent = `CAM [C]: ${scene3d.getCameraModeLabel()}`;
+        });
+    }
+
+    // KEYBOARD CONTROLS
     document.addEventListener("keydown", (e) => {
+        if (window.kesslerBriefingActive) return;
+
+        if (e.code === "KeyV") {
+            setActiveView(activeView === "3D" ? "2D" : "3D");
+            return;
+        }
+        if (e.code === "KeyC" && activeView === "3D" && scene3d) {
+            scene3d.cycleCameraMode();
+            if (btnCamMode) btnCamMode.textContent = `CAM [C]: ${scene3d.getCameraModeLabel()}`;
+            return;
+        }
+
         if (!isRunning) {
             if (e.code === "Enter" && !isCountingDown && btnIgnite.style.display !== "none") {
                 startCountdown();
@@ -328,7 +411,6 @@ document.addEventListener("DOMContentLoaded", () => {
         keysHeld.delete(e.code);
     });
 
-    // BUTTON HANDLERS
     btnIgnite.addEventListener("click", startCountdown);
     btnCatch.addEventListener("click", () => { pendingCatchArms = true; });
     btnAbort.addEventListener("click", () => {
@@ -341,12 +423,14 @@ document.addEventListener("DOMContentLoaded", () => {
     btnThrottle100.addEventListener("click", () => { currentThrottle = 100; lastCommandLabel = "FULL_THROTTLE_100"; });
     btnEval.addEventListener("click", () => { window.location.href = evalUrl; });
 
-    // INITIALIZATION
+    // INITIALIZATION (DEFAULT TO 3D OPTICAL TRACKER WHEN WEBGL IS AVAILABLE)
     setControlsEnabled(false);
+    setActiveView(scene3d ? "3D" : "2D");
+
     if (initialStatus === "RECOVERED" || initialStatus === "LOST") {
         loadArchivedMission();
     } else {
         scope.render(null);
-        appendLog("[ARGUS] TELEMETRY READY. PRESS [INITIATE COUNTDOWN] OR [ENTER] TO LAUNCH.");
+        appendLog("[ARGUS] TELEMETRY READY. USE [V] TO TOGGLE 3D/2D, [C] TO CYCLE CAMERAS.");
     }
 });

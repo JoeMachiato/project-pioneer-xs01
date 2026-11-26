@@ -1125,3 +1125,85 @@ html {
 .station-lamp.override .station-status {
     color: var(--danger);
 }
+
+/* 3D OPTICAL TRACKING CAMERA & VIEW MODE SWITCHER */
+.view-toolbar {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 0.6rem;
+    flex-wrap: wrap;
+    margin-bottom: 0.55rem;
+}
+
+.view-btn-group {
+    display: flex;
+    gap: 0.45rem;
+    flex-wrap: wrap;
+}
+
+.btn-view-active {
+    background: var(--phosphor);
+    color: #000 !important;
+    border-color: var(--phosphor);
+    font-weight: bold;
+}
+
+.optical-3d-stage {
+    position: relative;
+    width: 100%;
+    height: 520px;
+    background: #040805;
+    overflow: hidden;
+}
+
+.optical-3d-mount {
+    position: absolute;
+    inset: 0;
+    /* SUBTLE 1970S 16MM KODACHROME TONING */
+    filter: contrast(1.07) saturate(0.84) sepia(0.09);
+}
+
+.optical-3d-mount.override-grade {
+    filter: contrast(1.16) saturate(0.76) sepia(0.16) hue-rotate(-8deg);
+}
+
+.optical-3d-hud {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    pointer-events: none;
+    z-index: 4;
+}
+
+.optical-film-vignette {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    z-index: 3;
+    box-shadow: inset 0 0 85px rgba(0, 0, 0, 0.72);
+    background: repeating-linear-gradient(
+        0deg,
+        rgba(0, 0, 0, 0.08) 0px,
+        rgba(0, 0, 0, 0.08) 1px,
+        transparent 1px,
+        transparent 3px
+    );
+}
+
+/* LARGER WIDESCREEN SIMULATOR VIEWPORT */
+.sim-container {
+    max-width: 1620px;
+    width: 96%;
+}
+
+.sim-grid {
+    grid-template-columns: 1.9fr 1fr;
+    gap: 1.35rem;
+}
+
+.optical-3d-stage,
+.scope-canvas {
+    height: clamp(560px, 68vh, 760px);
+}
