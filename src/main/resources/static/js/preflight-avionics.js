@@ -82,3 +82,48 @@ document.addEventListener("DOMContentLoaded", () => {
         }
     }, totalDelay);
 });
+
+document.addEventListener("DOMContentLoaded", () => {
+    const overrideForm = document.getElementById("override-launch-form");
+    const modal = document.getElementById("retro-confirm-modal");
+    const btnYes = document.getElementById("btn-retro-confirm-yes");
+    const btnNo = document.getElementById("btn-retro-confirm-no");
+
+    if (!overrideForm || !modal || !btnYes || !btnNo) return;
+
+    function openOverrideModal() {
+        modal.classList.remove("hidden");
+        if (window.kesslerAudio) {
+            window.kesslerAudio.playGoCheckTone(true);
+        }
+    }
+
+    function closeOverrideModal(playCancelTone = true) {
+        modal.classList.add("hidden");
+        if (playCancelTone && window.kesslerAudio) {
+            window.kesslerAudio.playGoCheckTone(false);
+        }
+    }
+
+    overrideForm.addEventListener("submit", (e) => {
+        e.preventDefault();
+        openOverrideModal();
+    });
+
+    btnYes.addEventListener("click", () => {
+        closeOverrideModal(false);
+        if (window.kesslerAudio) {
+            window.kesslerAudio.playTelemetryTick(true);
+        }
+        HTMLFormElement.prototype.submit.call(overrideForm);
+    });
+
+    btnNo.addEventListener("click", () => closeOverrideModal(true));
+
+    document.addEventListener("keydown", (e) => {
+        if (!modal.classList.contains("hidden") && e.code === "Escape") {
+            e.preventDefault();
+            closeOverrideModal(true);
+        }
+    });
+});

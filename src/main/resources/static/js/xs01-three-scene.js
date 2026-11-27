@@ -41,6 +41,8 @@ class Xs01ThreeScene {
         this.beaconLights = [];
         this.lastFrameTime = performance.now();
         this.clockTime = 0;
+        this.lastTickTime = performance.now();
+        this.camLookTarget = new THREE.Vector3(0, 22, 0);
 
         this.initThree();
         this.buildEnvironment();
@@ -68,7 +70,7 @@ class Xs01ThreeScene {
         const w = Math.max(320, Math.floor(rect.width));
         const h = Math.max(360, Math.floor(rect.height));
 
-        this.camera = new THREE.PerspectiveCamera(46, w / h, 0.5, 12000);
+        this.camera = new THREE.PerspectiveCamera(46, w / h, 0.5, 50000);
         this.camera.position.set(54, 24, 96);
 
         this.renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: "high-performance" });
@@ -246,7 +248,7 @@ class Xs01ThreeScene {
         // STEEL LATTICE RECOVERY TOWER (152m HIGH)
         this.towerGroup = new THREE.Group();
         const towerX = -20;
-        const towerH = 152;
+        const towerH = 192;
         const towerW = 10;
 
         const colGeo = new THREE.BoxGeometry(1.1, towerH, 1.1);
@@ -654,6 +656,7 @@ class Xs01ThreeScene {
     updateTelemetry(state) {
         this.state = state;
         if (!state) return;
+        this.lastTickTime = performance.now();
 
         const alt = Number(state.altitudeMeters) || 0;
         const clos = Number(state.closDeviationMeters) || 0;
@@ -693,12 +696,23 @@ class Xs01ThreeScene {
         const isRecovered = st && st.status === "RECOVERED";
         const isInFlight = st && st.status === "IN_FLIGHT";
 
-        const lerpAlpha = Math.min(1, dt * 8.5);
-        this.simAlt += (targetAlt - this.simAlt) * lerpAlpha;
-        this.simClos += (targetClos - this.simClos) * lerpAlpha;
-        this.simGimbal += (targetGimbal - this.simGimbal) * lerpAlpha;
+        // VELOCITY-BASED DEAD RECKONING BETWEEN 115ms REST TICKS (ELIMINATES 8Hz STUTTER)
         this.simVelY = st ? (Number(st.verticalVelocityMps) || 0) : 0;
         this.simVelX = st ? (Number(st.horizontalVelocityMps) || 0) : 0;
+
+        const secsSinceTick = this.lastTickTime
+            ? Math.min(0.22, (performance.now() - this.lastTickTime) / 1000)
+            : 0;
+        const predictedAlt = isInFlight ? Math.max(0, targetAlt + this.simVelY * secsSinceTick) : targetAlt;
+        const predictedClos = isInFlight ? targetClos + this.simVelX * secsSinceTick : targetClos;
+
+        const smoothAlpha = 1 - Math.exp(-10 * dt);
+        this.simAlt += (predictedAlt - this.simAlt) * smoothAlpha;
+
+        // ON CATCH, HYDRAULICALLY GUIDE BOOSTER INTO THE CATCH ARMS CRADLE
+        const visualClosTarget = isRecovered ? THREE.MathUtils.clamp(targetClos, -4, 4) : predictedClos;
+        this.simClos += (visualClosTarget - this.simClos) * smoothAlpha;
+        this.simGimbal += (targetGimbal - this.simGimbal) * smoothAlpha;
 
         // RETRACT UMBILICAL SWING ARMS ONCE ENGINE IGNITES
         const shouldRetractUmbilicals = isInFlight || isLost || this.simAlt > 0.5;
@@ -759,9 +773,11 @@ class Xs01ThreeScene {
             }
 
             this.rocketGroup.position.set(this.simClos + jitterX, this.padTopY + this.simAlt, 0);
-            const tiltRad = isPadStalling
-                ? this.stallTilt + Math.sin(this.clockTime * 26) * 0.025
-                : THREE.MathUtils.clamp((-this.simGimbal * 0.65 - this.simVelX * 0.25) * (Math.PI / 180), -0.36, 0.36);
+            const tiltRad = isRecovered
+                ? 0
+                : (isPadStalling
+                    ? this.stallTilt + Math.sin(this.clockTime * 26) * 0.025
+                    : THREE.MathUtils.clamp((-this.simGimbal * 0.65 - this.simVelX * 0.25) * (Math.PI / 180), -0.36, 0.36));
 
             this.rocketGroup.rotation.z = tiltRad;
             this.nozzlePivot.rotation.z = THREE.MathUtils.degToRad(this.simGimbal * 1.1);
@@ -879,17 +895,21 @@ class Xs01ThreeScene {
             }
         }
 
-        // SLIDING TOWER CATCH ARMS
-        const targetCarriageY = (st && st.targetAltitudeReached && this.simAlt < 180)
-            ? THREE.MathUtils.clamp(this.padTopY + this.simAlt + 18, 28, 142)
+        // SLIDING TOWER CATCH ARMS ALIGNED TO ROCKET UPPER COLLAR (+28m) UP TO 150m WINDOW
+        const collarY = this.padTopY + this.simAlt + 28;
+        const shouldTrackCatch = isRecovered || (st && st.targetAltitudeReached && this.simAlt < 175);
+        const targetCarriageY = shouldTrackCatch
+            ? THREE.MathUtils.clamp(collarY, 28, 184)
             : 48;
-        this.catchCarriage.position.y += (targetCarriageY - this.catchCarriage.position.y) * Math.min(1, dt * 4);
+        const carriageRate = isRecovered ? 18 : 12;
+        this.catchCarriage.position.y += (targetCarriageY - this.catchCarriage.position.y) * (1 - Math.exp(-carriageRate * dt));
 
         const targetArmClose = isRecovered ? 1.0 : (st && st.catchWindowActive ? 0.35 : 0.0);
-        this.catchArmClosure += (targetArmClose - this.catchArmClosure) * Math.min(1, dt * 6);
-        const openAngle = 0.52 * (1 - this.catchArmClosure);
-        this.leftCatchArm.rotation.y = -openAngle;
-        this.rightCatchArm.rotation.y = openAngle;
+        this.catchArmClosure += (targetArmClose - this.catchArmClosure) * (1 - Math.exp(-9 * dt));
+        // OPEN OUTWARD (+0.42 rad) -> CLAMP INWARD AROUND FUSELAGE (-0.14 rad)
+        const armAngle = THREE.MathUtils.lerp(0.42, -0.14, this.catchArmClosure);
+        this.leftCatchArm.rotation.y = armAngle;
+        this.rightCatchArm.rotation.y = -armAngle;
 
         // REALISTIC SKY GRADIENT: BRIGHT DAYTIME UP TO 2000m+, DARK STRATOSPHERE ONLY ABOVE 6000m+
         const curBg = new THREE.Color();
@@ -940,36 +960,49 @@ class Xs01ThreeScene {
             return;
         }
 
-        const rocketCenter = new THREE.Vector3(this.simClos, this.padTopY + this.simAlt + 16, 0);
+        // ROCKET CENTER IS ALREADY SMOOTHED IN updateSimulationVisuals — LOCK DIRECTLY TO IT (ZERO SPEED LAG)
+        const rocketCenter = new THREE.Vector3(this.simClos, this.padTopY + this.simAlt + 18, 0);
         const mode = this.cameraModes[this.cameraModeIndex];
         const desiredPos = new THREE.Vector3();
+        let targetFov = 46;
 
         if (mode === "OPTICAL_TRACKER") {
             desiredPos.set(58 + this.simClos * 0.15, 22 + Math.min(28, this.simAlt * 0.04), 108);
             const dist = desiredPos.distanceTo(rocketCenter);
-            const targetFov = THREE.MathUtils.clamp(48 - Math.log10(Math.max(100, dist) / 100) * 24, 14, 48);
-            this.camera.fov += (targetFov - this.camera.fov) * Math.min(1, dt * 4);
-            this.camera.updateProjectionMatrix();
+            targetFov = THREE.MathUtils.clamp(48 - Math.log10(Math.max(100, dist) / 100) * 24, 14, 48);
+            this.camera.position.lerp(desiredPos, 1 - Math.exp(-7 * dt));
         } else if (mode === "CHASE_CAM") {
-            desiredPos.set(this.simClos + 28, this.padTopY + this.simAlt + 24, 72);
-            this.camera.fov += (50 - this.camera.fov) * Math.min(1, dt * 5);
-            this.camera.updateProjectionMatrix();
+            // RIGID TRACKING MOUNT RELATIVE TO ROCKET — NEVER FALLS BEHIND AT HIGH VELOCITY
+            desiredPos.set(this.simClos + 30, this.padTopY + this.simAlt + 20, 86);
+            targetFov = 50;
+            this.camera.position.copy(desiredPos);
         } else {
+            // TOWER CATCH ANGLE LOCKED TO ROCKET ALTITUDE
             desiredPos.set(-14, Math.max(40, this.padTopY + this.simAlt + 42), 86);
-            this.camera.fov += (46 - this.camera.fov) * Math.min(1, dt * 5);
+            targetFov = 46;
+            this.camera.position.copy(desiredPos);
+        }
+
+        const nextFov = this.camera.fov + (targetFov - this.camera.fov) * (1 - Math.exp(-6 * dt));
+        if (Math.abs(nextFov - this.camera.fov) > 0.01) {
+            this.camera.fov = nextFov;
             this.camera.updateProjectionMatrix();
         }
 
-        let shake = 0;
-        if (highVibration && this.simAlt < 180) shake = 0.6;
-        if (this.state && this.state.dynamicPressureKpa > 22) shake = Math.max(shake, 0.45);
-        if (this.staticNoiseTime > 0) shake = 1.9;
+        // SUBTLE CONTINUOUS MICRO-VIBRATION APPLIED ON TOP OF EXACT ROCKET CENTER
+        let shakeAmp = 0;
+        if (highVibration && this.simAlt < 160) shakeAmp = 0.18;
+        if (this.state && this.state.dynamicPressureKpa > 26) shakeAmp = Math.max(shakeAmp, 0.14);
+        if (this.staticNoiseTime > 0) shakeAmp = 0.85;
 
-        desiredPos.x += (Math.random() - 0.5) * shake;
-        desiredPos.y += (Math.random() - 0.5) * shake;
+        const lookTarget = rocketCenter.clone();
+        if (shakeAmp > 0) {
+            const t = this.clockTime;
+            lookTarget.x += Math.sin(t * 47.0) * shakeAmp;
+            lookTarget.y += Math.cos(t * 53.0) * shakeAmp;
+        }
 
-        this.camera.position.lerp(desiredPos, Math.min(1, dt * 5.5));
-        this.camera.lookAt(rocketCenter);
+        this.camera.lookAt(lookTarget);
     }
 
     renderHudOverlay() {

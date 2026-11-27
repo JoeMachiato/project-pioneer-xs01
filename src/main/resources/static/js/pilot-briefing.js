@@ -591,13 +591,12 @@ document.addEventListener("DOMContentLoaded", () => {
     document.addEventListener("keydown", (e) => {
         if (!window.kesslerBriefingActive) return;
 
+        e.preventDefault();
+        e.stopImmediatePropagation();
+
         if (e.code === "Escape") {
-            e.preventDefault();
-            e.stopImmediatePropagation();
             closeBriefingOverlay();
         } else if (e.code === "Enter") {
-            e.preventDefault();
-            e.stopImmediatePropagation();
             if (!sequenceStarted) {
                 runBriefingSequence();
             } else if (btnProceed && !btnProceed.disabled) {

@@ -6,6 +6,17 @@
     <link rel="stylesheet" th:href="@{/css/kessler-crt.css}">
 </head>
 <body>
+    <!-- STEP 3B: 16MM SHUTTER FLASH & FULLSCREEN HYBRID CAM-VISOR OVERLAY -->
+    <div id="visor-shutter-flash" class="visor-shutter-flash"></div>
+    <div id="visor-cam-overlay" class="visor-cam-overlay">
+        <div id="visor-cam-frame" class="visor-cam-frame">
+            <canvas id="visor-cam-canvas" class="visor-cam-canvas"></canvas>
+        </div>
+        <div class="visor-skip-footer">
+            <span>PRESS [ESC] OR [SPACE] TO CUT DIRECTLY TO LAUNCH PAD</span>
+            <button type="button" id="btn-skip-visor" class="btn btn-amber btn-sm">SKIP CUTSCENE [ESC]</button>
+        </div>
+    </div>
     <!-- FULLSCREEN PILOT BRIEFING & CORE MEMORY LOAD SEQUENCE -->
     <div id="briefing-overlay"
          th:class="${mission.status.name() == 'RECOVERED' or mission.status.name() == 'LOST'} ? 'briefing-overlay hidden' : 'briefing-overlay'"
@@ -180,6 +191,7 @@
         </div>
         <div class="actions-row">
             <button type="button" id="btn-replay-briefing" class="btn btn-sm">REPLAY BRIEFING</button>
+            <button type="button" id="btn-replay-walkout" class="btn btn-sm">REPLAY WALKOUT</button>
             <a th:href="@{/missions/{id}/evaluation(id=${mission.id})}" class="btn btn-amber btn-sm">
                 TECHNICAL MEMORANDUM
             </a>
@@ -193,6 +205,8 @@
          th:data-initial-status="${mission.status}"
          th:data-override="${mission.theoryOverridden}"
          th:data-max-thrust="${mission.vehicle.maxThrustKn}"
+         th:data-vehicle="${mission.vehicle.designation}"
+         th:data-operator-name="${mission.operator != null ? mission.operator.fullName : 'LT. THOMAS VANCE'}"
          th:data-eval-url="@{/missions/{id}/evaluation(id=${mission.id})}">
 
         <div id="event-strip" class="event-strip amber">
@@ -219,10 +233,20 @@
 
                 <div class="scope-wrapper">
                     <div id="xs01-3d-stage" class="optical-3d-stage">
+                        <div id="walkout-bar-top" class="walkout-cinematic-bar top hidden">
+                            <span id="walkout-caption">CREW WALKOUT // PAD 39A</span>
+                            <button type="button" id="btn-skip-walkout" class="btn btn-amber btn-sm" style="padding: 0.15rem 0.55rem;">
+                                SKIP [ESC]
+                            </button>
+                        </div>
                         <div id="xs01-3d-mount"
                              th:class="${mission.theoryOverridden} ? 'optical-3d-mount override-grade' : 'optical-3d-mount'"></div>
                         <div class="optical-film-vignette"></div>
                         <canvas id="xs01-3d-hud" class="optical-3d-hud"></canvas>
+                        <div id="walkout-bar-bottom" class="walkout-cinematic-bar bottom hidden">
+                            <span>KESSLER LABS ARCHIVE // 16MM TELEPHOTO 400mm</span>
+                            <span>AUDIO: SYNCHRONIZED</span>
+                        </div>
                     </div>
 
                     <div id="xs01-2d-stage" style="display: none;">
@@ -333,12 +357,28 @@
             </div>
         </div>
     </div>
-
+    <!-- RETRO CRITICAL CONFIRMATION OVERLAY -->
+    <div id="retro-confirm-modal" class="retro-modal hidden">
+        <div class="retro-modal-content">
+            <div class="scanlines"></div>
+            <div id="retro-modal-header" class="retro-modal-header">CRITICAL SYSTEM OVERRIDE</div>
+            <div id="retro-modal-body" class="retro-modal-body">
+                THEORY AUDIT SHOWS VEHICLE INSUFFICIENT FOR LIFT-OFF.<br>
+                FORCE LAUNCH MAY RESULT IN DESTRUCTION OF PILOT &amp; HARDWARE.
+            </div>
+            <div class="retro-modal-footer">
+                <button type="button" id="btn-retro-confirm-yes" class="btn btn-danger btn-sm">FORCE IGNITION</button>
+                <button type="button" id="btn-retro-confirm-no" class="btn btn-sm">HOLD LAUNCH</button>
+            </div>
+        </div>
+    </div>
+    
     <script src="https://unpkg.com/three@0.149.0/build/three.min.js"></script>
     <script th:src="@{/js/kessler-audio.js}"></script>
     <script th:src="@{/js/pilot-briefing.js}"></script>
     <script th:src="@{/js/xs01-oscilloscope.js}"></script>
     <script th:src="@{/js/xs01-three-scene.js}"></script>
+    <script th:src="@{/js/walkout-cinematic.js}"></script>
     <script th:src="@{/js/fcs1-clos-control.js}"></script>
 </body>
 </html>

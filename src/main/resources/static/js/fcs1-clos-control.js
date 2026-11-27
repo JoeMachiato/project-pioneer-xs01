@@ -11,6 +11,52 @@ document.addEventListener("DOMContentLoaded", () => {
     const isOverride = root.dataset.override === "true";
     const maxThrustKn = Number(root.dataset.maxThrust) || 340;
 
+    // IN-GAME RETRO REPLACEMENT FOR WINDOW.CONFIRM / ALERT
+    function showRetroConfirm(header, bodyText, yesLabel, noLabel, isDanger, onConfirm) {
+        const modal = document.getElementById("retro-confirm-modal");
+        const modalHeader = document.getElementById("retro-modal-header");
+        const modalBody = document.getElementById("retro-modal-body");
+        const btnYes = document.getElementById("btn-retro-confirm-yes");
+        const btnNo = document.getElementById("btn-retro-confirm-no");
+
+        if (!modal || !modalHeader || !modalBody || !btnYes || !btnNo) return;
+
+        modalHeader.textContent = header;
+        modalBody.innerHTML = bodyText;
+        btnYes.textContent = yesLabel;
+        btnNo.textContent = noLabel;
+
+        modal.className = "retro-modal" + (isDanger ? " modal-danger" : "");
+        modal.classList.remove("hidden");
+
+        if (document.activeElement instanceof HTMLElement) {
+            document.activeElement.blur();
+        }
+
+        const cleanup = () => {
+            modal.classList.add("hidden");
+            btnYes.replaceWith(btnYes.cloneNode(true));
+            btnNo.replaceWith(btnNo.cloneNode(true));
+        };
+
+        document.getElementById("btn-retro-confirm-yes").addEventListener("click", () => {
+            cleanup();
+            if (window.kesslerAudio) window.kesslerAudio.playTelemetryTick(true);
+            onConfirm();
+        });
+
+        document.getElementById("btn-retro-confirm-no").addEventListener("click", () => {
+            cleanup();
+            if (window.kesslerAudio) window.kesslerAudio.playGoCheckTone(false);
+        });
+    }
+
+    function isUiBlocked() {
+        const modal = document.getElementById("retro-confirm-modal");
+        const modalOpen = Boolean(modal && !modal.classList.contains("hidden"));
+        return Boolean(window.kesslerBriefingActive || window.kesslerWalkoutActive || modalOpen);
+    }
+
     // 2D VECTOR OSCILLOSCOPE + OPTIONAL 3D THREE.JS OPTICAL TRACKER
     const scope = new Xs01Oscilloscope(canvas2d);
     let scene3d = null;
@@ -96,6 +142,7 @@ document.addEventListener("DOMContentLoaded", () => {
     let lastCommandLabel = "HOLD";
     let tickTimer = null;
     let lastKnownState = null;
+    let walkoutPlayed = false;
 
     const keysHeld = new Set();
 
@@ -265,6 +312,14 @@ document.addEventListener("DOMContentLoaded", () => {
         btnIgnite.style.display = "none";
         btnEval.style.display = "inline-block";
         appendLog(`[FINAL] ${state.status}: ${state.eventMessage}`);
+
+        if (window.kesslerAudio) {
+            if (state.status === "LOST") {
+                window.kesslerAudio.playExplosionAndSignalLoss(isOverride);
+            } else {
+                window.kesslerAudio.stopWalkoutAudio(1.2);
+            }
+        }
     }
 
     async function fireIgnition() {
@@ -307,7 +362,7 @@ document.addEventListener("DOMContentLoaded", () => {
     }
 
     function startCountdown() {
-        if (isRunning || isCountingDown) return;
+        if (isRunning || isCountingDown || isUiBlocked()) return;
         isCountingDown = true;
         btnIgnite.disabled = true;
 
@@ -329,6 +384,42 @@ document.addEventListener("DOMContentLoaded", () => {
 
     // EXPOSE COUNTDOWN HOOK SO STEP 3B WALKOUT CAN TRIGGER LAUNCH AUTOMATICALLY
     window.xs01StartCountdown = startCountdown;
+
+    function launchWithWalkout() {
+        if (isRunning || isCountingDown || window.kesslerWalkoutActive) return;
+
+        if (isOverride && !walkoutPlayed) {
+            showRetroConfirm(
+                "!!! CRITICAL PREFLIGHT OVERRIDE WARNING !!!",
+                "THEORY AUDIT DETECTED NON-NOMINAL LAUNCH PARAMETERS.<br>" +
+                "FORCING IGNITION CARRIES EXTREME RISK OF CATASTROPHIC FAILURE AND LOSS OF CREW.<br><br>" +
+                "CONFIRM MANUAL OVERRIDE AND PROCEED TO IGNITION?",
+                "FORCE IGNITION [OVERRIDE]",
+                "HOLD LAUNCH [CANCEL]",
+                true,
+                () => { triggerWalkoutSequence(); }
+            );
+            return;
+        }
+
+        triggerWalkoutSequence();
+    }
+
+    function triggerWalkoutSequence() {
+        if (!walkoutPlayed && typeof window.xs01PlayWalkout === "function" && scene3d) {
+            walkoutPlayed = true;
+            setActiveView("3D");
+            btnIgnite.disabled = true;
+            window.xs01PlayWalkout({
+                onComplete: () => {
+                    btnIgnite.disabled = false;
+                    startCountdown();
+                }
+            });
+            return;
+        }
+        startCountdown();
+    }
 
     async function loadArchivedMission() {
         btnIgnite.style.display = "none";
@@ -369,7 +460,7 @@ document.addEventListener("DOMContentLoaded", () => {
 
     // KEYBOARD CONTROLS
     document.addEventListener("keydown", (e) => {
-        if (window.kesslerBriefingActive) return;
+        if (isUiBlocked()) return;
 
         if (e.code === "KeyV") {
             setActiveView(activeView === "3D" ? "2D" : "3D");
@@ -383,7 +474,7 @@ document.addEventListener("DOMContentLoaded", () => {
 
         if (!isRunning) {
             if (e.code === "Enter" && !isCountingDown && btnIgnite.style.display !== "none") {
-                startCountdown();
+                launchWithWalkout();
             }
             return;
         }
@@ -411,12 +502,29 @@ document.addEventListener("DOMContentLoaded", () => {
         keysHeld.delete(e.code);
     });
 
-    btnIgnite.addEventListener("click", startCountdown);
+    btnIgnite.addEventListener("click", launchWithWalkout);
+
+    const btnReplayWalkout = document.getElementById("btn-replay-walkout");
+    if (btnReplayWalkout) {
+        btnReplayWalkout.addEventListener("click", () => {
+            if (isRunning || isCountingDown || window.kesslerWalkoutActive) return;
+            if (typeof window.xs01PlayWalkout === "function" && scene3d) {
+                setActiveView("3D");
+                window.xs01PlayWalkout({ onComplete: () => {} });
+            }
+        });
+    }
+    
     btnCatch.addEventListener("click", () => { pendingCatchArms = true; });
     btnAbort.addEventListener("click", () => {
-        if (confirm("TRIGGER FLIGHT TERMINATION SYSTEM (FTS)? VEHICLE WILL BE DESTROYED.")) {
-            pendingAbort = true;
-        }
+        showRetroConfirm(
+            "FTS ARMED // FLIGHT TERMINATION SYSTEM",
+            "CONFIRM FLIGHT TERMINATION SYSTEM (FTS) ACTIVATION?<br>THIS WILL IMMEDIATELY DESTROY THE LAUNCH VEHICLE AND TERMINATE THE MISSION.",
+            "TRIGGER FTS [DESTRUCT]",
+            "STAND DOWN [CANCEL]",
+            true,
+            () => { pendingAbort = true; }
+        );
     });
     btnThrottle0.addEventListener("click", () => { currentThrottle = 0; lastCommandLabel = "MECO_THROTTLE_0"; });
     btnThrottle50.addEventListener("click", () => { currentThrottle = 50; lastCommandLabel = "THROTTLE_50"; });

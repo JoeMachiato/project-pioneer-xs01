@@ -80,11 +80,12 @@
                         </button>
                     </form>
 
-                    <form th:if="${analysis.launchBlockedByTheory}"
-                          th:action="@{/missions/{id}/launch(id=${analysis.mission.id})}" method="post"
-                          onsubmit="return confirm('THEORETICAL MODELS PREDICT CATASTROPHIC FAILURE. FORCE LAUNCH OVERRIDE ANYWAY?');">
+                    <form id="override-launch-form"
+                          th:if="${analysis.launchBlockedByTheory}"
+                          th:action="@{/missions/{id}/launch(id=${analysis.mission.id})}"
+                          method="post">
                         <input type="hidden" name="forceOverride" value="true">
-                        <button type="submit" id="launch-btn" class="btn btn-danger" disabled>
+                        <button type="submit" class="btn btn-danger">
                             !!! OVERRIDE THEORY &amp; FORCE LAUNCH !!!
                         </button>
                     </form>
@@ -140,6 +141,30 @@
         </div>
     </div>
 
+    <!-- RETRO CRITICAL OVERRIDE CONFIRMATION MODAL -->
+    <div id="retro-confirm-modal" class="retro-modal modal-danger hidden">
+        <div class="retro-modal-content">
+            <div class="scanlines"></div>
+            <div id="retro-modal-header" class="retro-modal-header">
+                !!! CRITICAL THEORY OVERRIDE AUTHORIZATION !!!
+            </div>
+            <div id="retro-modal-body" class="retro-modal-body">
+                PREFLIGHT PHYSICS AUDIT REPORTED CRITICAL ANOMALIES.<br>
+                BYPASSING INTERLOCKS WILL LOG A PERMANENT <strong>THEORY OVERRIDE</strong> IN THE ARGUS MISSION RECORD AND EXPOSE FLIGHT CREW TO CATASTROPHIC FAILURE.<br><br>
+                CONFIRM MANUAL OVERRIDE AND AUTHORIZE LAUNCH?
+            </div>
+            <div class="retro-modal-footer">
+                <button type="button" id="btn-retro-confirm-yes" class="btn btn-danger btn-sm">
+                    AUTHORIZE OVERRIDE [FORCE]
+                </button>
+                <button type="button" id="btn-retro-confirm-no" class="btn btn-sm">
+                    ABORT AUTHORIZATION [ESC]
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <script th:src="@{/js/kessler-audio.js}"></script>
     <script th:src="@{/js/preflight-avionics.js}"></script>
 </body>
 </html>
