@@ -6,6 +6,7 @@ class Xs01ThreeScene {
 
         this.isOverride = Boolean(options.override);
         this.maxThrustKn = Number(options.maxThrustKn) || 340;
+        this.onLunarFinaleComplete = options.onLunarFinaleComplete || null;
         this.padTopY = 6.2;
 
         this.cameraModes = ["OPTICAL_TRACKER", "CHASE_CAM", "TOWER_CATCH"];
@@ -17,7 +18,6 @@ class Xs01ThreeScene {
         this.overlayText = "OPTICAL TRACKER READY — AWAITING IGNITION";
         this.overlayColor = "#ffb000";
 
-        // SMOOTH 60 FPS INTERPOLATION & FAILURE PHYSICS STATE
         this.simAlt = 0;
         this.simClos = 0;
         this.simGimbal = 0;
@@ -27,7 +27,7 @@ class Xs01ThreeScene {
         this.umbilicalRetract = 0;
 
         this.failureTriggered = false;
-        this.crashPhase = "NONE"; // NONE, TIPPING, DETONATED
+        this.crashPhase = "NONE";
         this.tipAngle = 0;
         this.tipAngularVel = 0;
         this.tipDirection = 1;
@@ -35,16 +35,22 @@ class Xs01ThreeScene {
         this.flashIntensity = 0;
         this.staticNoiseTime = 0;
 
+        // LUNAR DEPARTURE ORBITAL FINALE STATE
+        this.lunarFinaleTriggered = false;
+        this.lunarFinaleElapsed = 0;
+        this.lunarOverlayFired = false;
+
         this.particles = [];
         this.debrisList = [];
         this.umbilicalArms = [];
         this.beaconLights = [];
         this.lastFrameTime = performance.now();
-        this.clockTime = 0;
         this.lastTickTime = performance.now();
         this.camLookTarget = new THREE.Vector3(0, 22, 0);
+        this.clockTime = 0;
 
         this.initThree();
+        this.buildSkyAndSpace();
         this.buildEnvironment();
         this.buildLaunchComplex();
         this.buildRocket();
@@ -58,19 +64,15 @@ class Xs01ThreeScene {
     initThree() {
         this.scene = new THREE.Scene();
 
-        // REALISTIC DAYTIME SKY AT SEA LEVEL, DEEP BLUE AT 2000m, SPACE ONLY ABOVE 6000m+
-        this.lowSkyColor = new THREE.Color(this.isOverride ? 0x5c5358 : 0x739bbd);
-        this.highSkyColor = new THREE.Color(this.isOverride ? 0x2c242b : 0x2c5d8f);
-        this.spaceColor = new THREE.Color(0x060b14);
-
+        this.lowSkyColor = new THREE.Color(this.isOverride ? 0x5c5358 : 0x6b9ac4);
         this.scene.background = this.lowSkyColor.clone();
-        this.scene.fog = new THREE.FogExp2(this.lowSkyColor.getHex(), 0.00042);
+        this.scene.fog = new THREE.FogExp2(this.lowSkyColor.getHex(), 0.00038);
 
         const rect = this.mountEl.getBoundingClientRect();
         const w = Math.max(320, Math.floor(rect.width));
         const h = Math.max(360, Math.floor(rect.height));
 
-        this.camera = new THREE.PerspectiveCamera(46, w / h, 0.5, 50000);
+        this.camera = new THREE.PerspectiveCamera(46, w / h, 0.5, 65000);
         this.camera.position.set(54, 24, 96);
 
         this.renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: "high-performance" });
@@ -88,7 +90,7 @@ class Xs01ThreeScene {
         );
         this.scene.add(hemi);
 
-        this.sunLight = new THREE.DirectionalLight(this.isOverride ? 0xffa88a : 0xffe8c2, this.isOverride ? 0.95 : 1.45);
+        this.sunLight = new THREE.DirectionalLight(this.isOverride ? 0xffa88a : 0xffe8c2, this.isOverride ? 0.95 : 1.5);
         this.sunLight.position.set(-140, 145, -160);
         this.sunLight.castShadow = true;
         this.sunLight.shadow.mapSize.width = 1024;
@@ -102,13 +104,134 @@ class Xs01ThreeScene {
         this.sunLight.shadow.camera.bottom = -d;
         this.scene.add(this.sunLight);
 
-        // EXPLOSION FLASH LIGHT
         this.explosionLight = new THREE.PointLight(0xff7b1a, 0, 260);
         this.scene.add(this.explosionLight);
     }
 
+    // PROCEDURAL ATMOSPHERE SHADER SKY DOME + STARFIELD + 3D CRATERED MOON
+    buildSkyAndSpace() {
+        this.skyUniforms = {
+            uZenithColor: { value: new THREE.Color(this.isOverride ? 0x3b333a : 0x2b6299) },
+            uHorizonColor: { value: new THREE.Color(this.isOverride ? 0x706368 : 0xa5c8e4) },
+            uGroundColor: { value: new THREE.Color(this.isOverride ? 0x262925 : 0x35493a) },
+            uLimbColor: { value: new THREE.Color(0x38b6ff) },
+            uSpaceFactor: { value: 0.0 }
+        };
+
+        const skyMat = new THREE.ShaderMaterial({
+            uniforms: this.skyUniforms,
+            side: THREE.BackSide,
+            depthWrite: false,
+            fog: false,
+            vertexShader: `
+                varying vec3 vLocalDir;
+                void main() {
+                    vLocalDir = normalize(position);
+                    gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+                }
+            `,
+            fragmentShader: `
+                uniform vec3 uZenithColor;
+                uniform vec3 uHorizonColor;
+                uniform vec3 uGroundColor;
+                uniform vec3 uLimbColor;
+                uniform float uSpaceFactor;
+                varying vec3 vLocalDir;
+
+                void main() {
+                    float h = vLocalDir.y;
+                    vec3 col;
+                    if (h >= 0.0) {
+                        float t = pow(clamp(h, 0.0, 1.0), mix(0.55, 0.28, uSpaceFactor));
+                        col = mix(uHorizonColor, uZenithColor, t);
+                    } else {
+                        float t = pow(clamp(-h, 0.0, 1.0), 0.45);
+                        col = mix(uHorizonColor, uGroundColor, t);
+                    }
+
+                    // LUMINOUS THIN BLUE ATMOSPHERIC LIMB BAND VISIBLE IN STRATOSPHERE / SPACE
+                    float limbCenter = mix(0.02, -0.06, uSpaceFactor);
+                    float limbBand = exp(-pow((h - limbCenter) * 14.0, 2.0));
+                    col += uLimbColor * limbBand * uSpaceFactor * 0.95;
+
+                    gl_FragColor = vec4(col, 1.0);
+                }
+            `
+        });
+
+        this.skyDome = new THREE.Mesh(new THREE.SphereGeometry(34000, 32, 24), skyMat);
+        this.scene.add(this.skyDome);
+
+        // FULL-SPHERE STARFIELD THAT FOLLOWS CAMERA SO IT NEVER CLIPS AT 100km+
+        const starCount = 1600;
+        const starPos = new Float32Array(starCount * 3);
+        for (let i = 0; i < starCount; i++) {
+            const theta = Math.random() * Math.PI * 2;
+            const phi = Math.acos(2 * Math.random() - 1);
+            const radius = 26000;
+            starPos[i * 3] = radius * Math.sin(phi) * Math.cos(theta);
+            starPos[i * 3 + 1] = radius * Math.cos(phi);
+            starPos[i * 3 + 2] = radius * Math.sin(phi) * Math.sin(theta);
+        }
+        const starGeo = new THREE.BufferGeometry();
+        starGeo.setAttribute("position", new THREE.BufferAttribute(starPos, 3));
+        this.starMat = new THREE.PointsMaterial({
+            color: 0xeaf4ff,
+            size: 38,
+            sizeAttenuation: true,
+            transparent: true,
+            opacity: 0.0,
+            fog: false,
+            depthWrite: false
+        });
+        this.stars = new THREE.Points(starGeo, this.starMat);
+        this.scene.add(this.stars);
+
+        // PROCEDURAL 3D CRATERED MOON IN UPPER SKY (TARGET FOR LUNAR DEPARTURE)
+        const moonCanvas = document.createElement("canvas");
+        moonCanvas.width = 512;
+        moonCanvas.height = 256;
+        const mctx = moonCanvas.getContext("2d");
+        mctx.fillStyle = "#c8ccd0";
+        mctx.fillRect(0, 0, 512, 256);
+
+        // LUNAR MARIA (DARK BASALT PLAINS)
+        mctx.fillStyle = "rgba(82, 88, 96, 0.55)";
+        [[140, 110, 62], [235, 95, 48], [320, 130, 55], [190, 165, 36]].forEach(([mx, my, mr]) => {
+            mctx.beginPath();
+            mctx.arc(mx, my, mr, 0, Math.PI * 2);
+            mctx.fill();
+        });
+        // CRATERS
+        for (let i = 0; i < 95; i++) {
+            const cx = Math.random() * 512;
+            const cy = 20 + Math.random() * 216;
+            const cr = 2 + Math.random() * 14;
+            mctx.fillStyle = "rgba(65, 70, 76, 0.45)";
+            mctx.beginPath(); mctx.arc(cx, cy, cr, 0, Math.PI * 2); mctx.fill();
+            mctx.strokeStyle = "rgba(235, 238, 242, 0.35)";
+            mctx.lineWidth = 1;
+            mctx.stroke();
+        }
+        const moonTex = new THREE.CanvasTexture(moonCanvas);
+        const moonMat = new THREE.MeshStandardMaterial({
+            map: moonTex,
+            roughness: 0.92,
+            metalness: 0.05,
+            emissive: new THREE.Color(0x202832),
+            emissiveIntensity: 0.45,
+            fog: false,
+            transparent: true,
+            opacity: 0.25
+        });
+        this.moonMat = moonMat;
+        this.moonDir = new THREE.Vector3(-0.34, 0.44, -0.83).normalize();
+        this.moonMesh = new THREE.Mesh(new THREE.SphereGeometry(1250, 28, 20), moonMat);
+        this.scene.add(this.moonMesh);
+    }
+
     buildEnvironment() {
-        const groundGeo = new THREE.PlaneGeometry(5500, 5500, 32, 32);
+        const groundGeo = new THREE.PlaneGeometry(16000, 16000, 32, 32);
         const groundMat = new THREE.MeshLambertMaterial({ color: this.isOverride ? 0x33362f : 0x415237 });
         const ground = new THREE.Mesh(groundGeo, groundMat);
         ground.rotation.x = -Math.PI / 2;
@@ -124,7 +247,6 @@ class Xs01ThreeScene {
         apron.receiveShadow = true;
         this.scene.add(apron);
 
-        // LONG WALKWAY APPROACH ROAD (USED IN STEP 3B WALKOUT)
         const walkway = new THREE.Mesh(
             new THREE.BoxGeometry(10, 0.25, 130),
             new THREE.MeshLambertMaterial({ color: 0x737269 })
@@ -140,7 +262,6 @@ class Xs01ThreeScene {
             this.scene.add(stripe);
         });
 
-        // DISTANT HILLS
         const hillMat = new THREE.MeshLambertMaterial({ color: this.isOverride ? 0x2a2d29 : 0x324531 });
         [
             { x: -380, z: -480, r: 190, h: 72 },
@@ -153,41 +274,24 @@ class Xs01ThreeScene {
             this.scene.add(hill);
         });
 
-        // SOFT HIGH-ALTITUDE CLOUD LAYER AROUND 1200-1800m
+        // REALISTIC TROPOSPHERE CLOUD DECK (2.4km - 4.4km) YOU PUNCH THROUGH ON HIGH ASCENTS
         const cloudTex = this.createSmokeTexture();
-        for (let i = 0; i < 26; i++) {
+        for (let i = 0; i < 42; i++) {
             const cMat = new THREE.SpriteMaterial({
                 map: cloudTex,
-                color: this.isOverride ? 0x998e92 : 0xeef3f7,
+                color: this.isOverride ? 0x998e92 : 0xf2f6fa,
                 transparent: true,
-                opacity: 0.32,
+                opacity: 0.42,
                 depthWrite: false
             });
             const cloud = new THREE.Sprite(cMat);
-            const ang = (i / 26) * Math.PI * 2;
-            const dist = 360 + Math.random() * 900;
-            cloud.position.set(Math.cos(ang) * dist, 950 + Math.random() * 900, Math.sin(ang) * dist);
-            const scale = 190 + Math.random() * 240;
-            cloud.scale.set(scale * 1.9, scale * 0.65, 1);
+            const ang = (i / 42) * Math.PI * 2 + Math.random() * 0.3;
+            const dist = 160 + Math.random() * 2400;
+            cloud.position.set(Math.cos(ang) * dist, 2400 + Math.random() * 2000, Math.sin(ang) * dist);
+            const scale = 320 + Math.random() * 480;
+            cloud.scale.set(scale * 2.1, scale * 0.55, 1);
             this.scene.add(cloud);
         }
-
-        // STRATOSPHERIC STARFIELD (ONLY VISIBLE ABOVE 5500m)
-        const starCount = 900;
-        const starPos = new Float32Array(starCount * 3);
-        for (let i = 0; i < starCount; i++) {
-            const theta = Math.random() * Math.PI * 2;
-            const phi = Math.random() * Math.PI * 0.48;
-            const radius = 5000 + Math.random() * 800;
-            starPos[i * 3] = radius * Math.sin(phi) * Math.cos(theta);
-            starPos[i * 3 + 1] = radius * Math.cos(phi) + 800;
-            starPos[i * 3 + 2] = radius * Math.sin(phi) * Math.sin(theta);
-        }
-        const starGeo = new THREE.BufferGeometry();
-        starGeo.setAttribute("position", new THREE.BufferAttribute(starPos, 3));
-        this.starMat = new THREE.PointsMaterial({ color: 0xe6f2ff, size: 7, transparent: true, opacity: 0.0 });
-        this.stars = new THREE.Points(starGeo, this.starMat);
-        this.scene.add(this.stars);
     }
 
     buildLaunchComplex() {
@@ -196,7 +300,6 @@ class Xs01ThreeScene {
         const steelMat = new THREE.MeshStandardMaterial({ color: 0x5c554a, roughness: 0.7, metalness: 0.5 });
         const hazardMat = new THREE.MeshLambertMaterial({ color: 0xc27b22 });
 
-        // TWO CONCRETE PAD HALVES FRAMING A CLEAN RECESSED FLAME TRENCH CHANNEL
         [-13.5, 13.5].forEach((zOffset) => {
             const slab = new THREE.Mesh(new THREE.BoxGeometry(44, 5.2, 16), concreteMat);
             slab.position.set(0, 2.6, zOffset);
@@ -205,7 +308,6 @@ class Xs01ThreeScene {
             this.scene.add(slab);
         });
 
-        // SLOPED CONCRETE RAMPS ON FRONT & BACK OF PAD
         const rampMat = new THREE.MeshLambertMaterial({ color: 0x6f6e66 });
         [-25, 25].forEach((zPos) => {
             const ramp = new THREE.Mesh(new THREE.BoxGeometry(44, 2.6, 8), rampMat);
@@ -214,7 +316,6 @@ class Xs01ThreeScene {
             this.scene.add(ramp);
         });
 
-        // RECESSED FLAME TRENCH FLOOR & STEEL BLAST DEFLECTOR
         const trenchFloor = new THREE.Mesh(new THREE.BoxGeometry(50, 0.6, 11.4), darkConcreteMat);
         trenchFloor.position.set(0, 0.35, 0);
         this.scene.add(trenchFloor);
@@ -224,7 +325,6 @@ class Xs01ThreeScene {
         deflector.rotation.y = Math.PI / 4;
         this.scene.add(deflector);
 
-        // ELEVATED STEEL LAUNCH TABLE & 4 HOLD-DOWN CLAMP PEDESTALS OVER FLAME PIT
         const tableDeck = new THREE.Mesh(new THREE.CylinderGeometry(7.2, 7.6, 1.0, 16), steelMat);
         tableDeck.position.set(0, this.padTopY - 0.5, 0);
         tableDeck.castShadow = true;
@@ -245,7 +345,7 @@ class Xs01ThreeScene {
             this.scene.add(clamp);
         });
 
-        // STEEL LATTICE RECOVERY TOWER (152m HIGH)
+        // STEEL LATTICE RECOVERY TOWER (192m TO COVER FULL 150m CATCH WINDOW)
         this.towerGroup = new THREE.Group();
         const towerX = -20;
         const towerH = 192;
@@ -273,7 +373,6 @@ class Xs01ThreeScene {
             });
         }
 
-        // TWO RETRACTABLE UMBILICAL SWING ARMS CONNECTED TO THE ROCKET BEFORE LIFTOFF
         [18, 30].forEach((armY) => {
             const pivot = new THREE.Group();
             pivot.position.set(towerX + towerW / 2, armY, 0);
@@ -296,7 +395,6 @@ class Xs01ThreeScene {
         this.towerGroup.add(beaconMesh);
         this.beaconLights.push(beaconMesh);
 
-        // SLIDING MECHANICAL CATCH ARMS CARRIAGE
         this.catchCarriage = new THREE.Group();
         this.catchCarriage.position.set(towerX + towerW / 2, 48, 0);
 
@@ -321,7 +419,6 @@ class Xs01ThreeScene {
 
         this.scene.add(this.towerGroup);
 
-        // DISTANT SPHERICAL LOX TANK & WATER DELUGE TOWER
         const tankMat = new THREE.MeshStandardMaterial({ color: 0xd4d4ca, roughness: 0.45, metalness: 0.2 });
         const loxSphere = new THREE.Mesh(new THREE.SphereGeometry(12, 18, 14), tankMat);
         loxSphere.position.set(-88, 16, -68);
@@ -400,6 +497,19 @@ class Xs01ThreeScene {
         noseTip.position.y = 38.6;
         this.rocketGroup.add(noseTip);
 
+        // MAX-Q PRANDTL-GLAUERT TRANSONIC VAPOR CONE
+        this.vaporConeMat = new THREE.MeshBasicMaterial({
+            color: 0xeef7ff,
+            transparent: true,
+            opacity: 0.0,
+            side: THREE.DoubleSide,
+            depthWrite: false
+        });
+        this.vaporCone = new THREE.Mesh(new THREE.ConeGeometry(8.5, 11.5, 24, 1, true), this.vaporConeMat);
+        this.vaporCone.position.y = 29.5;
+        this.vaporCone.visible = false;
+        this.rocketGroup.add(this.vaporCone);
+
         const finGeo = new THREE.BoxGeometry(0.32, 5.4, 3.2);
         for (let i = 0; i < 4; i++) {
             const angle = (i * Math.PI) / 2;
@@ -430,14 +540,14 @@ class Xs01ThreeScene {
         nozzleBell.position.y = -1.5;
         this.nozzlePivot.add(nozzleBell);
 
-        const flameMat = new THREE.MeshBasicMaterial({
+        this.flameOuterMat = new THREE.MeshBasicMaterial({
             color: 0xffb338,
             transparent: true,
             opacity: 0.9,
             blending: THREE.AdditiveBlending,
             depthWrite: false
         });
-        this.flameOuter = new THREE.Mesh(new THREE.ConeGeometry(1.75, 14, 14), flameMat);
+        this.flameOuter = new THREE.Mesh(new THREE.ConeGeometry(1.75, 14, 14), this.flameOuterMat);
         this.flameOuter.rotation.x = Math.PI;
         this.flameOuter.position.y = -9.5;
         this.flameOuter.visible = false;
@@ -521,7 +631,6 @@ class Xs01ThreeScene {
         this.debrisList = [];
     }
 
-    // SPAWN PHYSICAL TUMBLING 3D HULL FRAGMENTS & MASSIVE FIREBALL
     detonateRocket(originX, originY, originZ) {
         this.crashPhase = "DETONATED";
         this.rocketGroup.visible = false;
@@ -529,7 +638,6 @@ class Xs01ThreeScene {
         this.flashIntensity = 18.0;
         this.explosionLight.position.set(originX, originY + 4, originZ);
 
-        // FIREBALL + DARK CHARRED SMOKE PLUME
         for (let i = 0; i < 65; i++) {
             const ang = Math.random() * Math.PI * 2;
             const spd = 6 + Math.random() * 34;
@@ -551,7 +659,6 @@ class Xs01ThreeScene {
             );
         }
 
-        // PHYSICAL TUMBLING 3D DEBRIS PIECES
         const debrisColors = [0xd8d6cc, 0x262a28, 0x454542, 0xc27b22];
         for (let i = 0; i < 18; i++) {
             const mat = new THREE.MeshStandardMaterial({
@@ -597,20 +704,17 @@ class Xs01ThreeScene {
             return;
         }
 
-        // ON LAUNCH PAD (LOW TWR / OVERPRESSURE): DRAMATIC TIP-OVER BEFORE IMPACT DETONATION
         if (this.simAlt < 25) {
             this.crashPhase = "TIPPING";
-            this.tipDirection = 1; // TOPPLE AWAY FROM STEEL TOWER TOWARD OPEN PAD
+            this.tipDirection = 1;
             this.tipAngle = this.stallTilt || -0.08;
             this.tipAngularVel = -0.35;
             return;
         }
 
-        // MID-AIR DISINTEGRATION
         this.detonateRocket(this.rocketGroup.position.x, this.rocketGroup.position.y + 14, this.rocketGroup.position.z);
     }
 
-    // EXTERNAL HOOKS FOR FCS-1 & STEP 3B CINEMATICS
     setCameraOverride(fn) {
         this.cameraOverrideFn = fn;
     }
@@ -621,7 +725,15 @@ class Xs01ThreeScene {
     }
 
     getCameraModeLabel() {
+        if (this.lunarFinaleTriggered) return "ORBITAL TLI CAM";
         return this.cameraModes[this.cameraModeIndex].replace("_", " ");
+    }
+
+    getAtmosphereLayerLabel() {
+        if (this.simAlt >= 100000) return "KARMAN LINE // SPACE";
+        if (this.simAlt >= 50000) return "MESOSPHERE";
+        if (this.simAlt >= 12000) return "STRATOSPHERE";
+        return "TROPOSPHERE";
     }
 
     setOverlay(text, color = "#33ff66") {
@@ -637,6 +749,9 @@ class Xs01ThreeScene {
         this.tipAngularVel = 0;
         this.stallTilt = 0;
         this.umbilicalRetract = 0;
+        this.lunarFinaleTriggered = false;
+        this.lunarFinaleElapsed = 0;
+        this.lunarOverlayFired = false;
         this.clearDebris();
         this.rocketGroup.visible = true;
         this.rocketGroup.rotation.set(0, 0, 0);
@@ -666,6 +781,12 @@ class Xs01ThreeScene {
         if (state.status === "LOST") {
             const isArchive = Boolean(state.eventMessage && state.eventMessage.startsWith("MISSION STATUS:"));
             this.triggerFailureSequence(isArchive);
+        } else if (state.status === "LUNAR_TRANSIT" && !this.lunarFinaleTriggered) {
+            const isArchive = Boolean(state.eventMessage && state.eventMessage.startsWith("MISSION STATUS:"));
+            this.lunarFinaleTriggered = true;
+            this.lunarFinaleElapsed = 0;
+            this.lunarOverlayFired = isArchive;
+            this.simAlt = Math.max(alt, 100000);
         }
     }
 
@@ -683,6 +804,44 @@ class Xs01ThreeScene {
         this.hudCanvas.height = h;
     }
 
+    updateAtmosphereVisuals() {
+        const alt = this.simAlt;
+        // REALISTIC TRANSITION: 0-12km TROPOSPHERE, 12-50km STRATOSPHERE, 50-100km SPACE
+        const tropo = THREE.MathUtils.clamp(alt / 12000, 0, 1);
+        const strato = THREE.MathUtils.clamp((alt - 12000) / 38000, 0, 1);
+        const space = THREE.MathUtils.clamp((alt - 18000) / 62000, 0, 1);
+
+        const zenithDay = new THREE.Color(this.isOverride ? 0x3b333a : 0x2b6299);
+        const zenithStrato = new THREE.Color(0x0b1c3d);
+        const zenithSpace = new THREE.Color(0x02040a);
+
+        const horizonDay = new THREE.Color(this.isOverride ? 0x706368 : 0xa5c8e4);
+        const horizonStrato = new THREE.Color(0x3a6fa8);
+        const horizonSpace = new THREE.Color(0x06101f);
+
+        const groundDay = new THREE.Color(this.isOverride ? 0x262925 : 0x35493a);
+        const groundSpace = new THREE.Color(0x091626);
+
+        const curZenith = zenithDay.clone().lerp(zenithStrato, tropo).lerp(zenithSpace, strato);
+        const curHorizon = horizonDay.clone().lerp(horizonStrato, tropo).lerp(horizonSpace, space);
+        const curGround = groundDay.clone().lerp(groundSpace, space);
+
+        this.skyUniforms.uZenithColor.value.copy(curZenith);
+        this.skyUniforms.uHorizonColor.value.copy(curHorizon);
+        this.skyUniforms.uGroundColor.value.copy(curGround);
+        this.skyUniforms.uSpaceFactor.value = space;
+
+        this.scene.fog.color.copy(curHorizon);
+        this.scene.fog.density = 0.00038 * Math.exp(-alt / 9000);
+
+        // STARS APPEAR IN UPPER STRATOSPHERE (20km+) AND SHINE FULL IN SPACE
+        this.starMat.opacity = THREE.MathUtils.clamp((alt - 18000) / 42000, 0, 0.96);
+
+        // MOON BECOMES CRISP & LUMINOUS ABOVE 15km
+        this.moonMat.opacity = THREE.MathUtils.clamp(0.18 + (alt - 8000) / 35000, 0.18, 1.0);
+        this.moonMat.emissiveIntensity = THREE.MathUtils.clamp(0.35 + space * 0.45, 0.35, 0.8);
+    }
+
     updateSimulationVisuals(dt) {
         this.clockTime += dt;
         const st = this.state;
@@ -694,9 +853,9 @@ class Xs01ThreeScene {
         const fuel = st ? (Number(st.fuelRemainingKg) || 0) : 1;
         const isLost = st && st.status === "LOST";
         const isRecovered = st && st.status === "RECOVERED";
+        const isLunar = st && st.status === "LUNAR_TRANSIT";
         const isInFlight = st && st.status === "IN_FLIGHT";
 
-        // VELOCITY-BASED DEAD RECKONING BETWEEN 115ms REST TICKS (ELIMINATES 8Hz STUTTER)
         this.simVelY = st ? (Number(st.verticalVelocityMps) || 0) : 0;
         this.simVelX = st ? (Number(st.horizontalVelocityMps) || 0) : 0;
 
@@ -707,25 +866,60 @@ class Xs01ThreeScene {
         const predictedClos = isInFlight ? targetClos + this.simVelX * secsSinceTick : targetClos;
 
         const smoothAlpha = 1 - Math.exp(-10 * dt);
-        this.simAlt += (predictedAlt - this.simAlt) * smoothAlpha;
-
-        // ON CATCH, HYDRAULICALLY GUIDE BOOSTER INTO THE CATCH ARMS CRADLE
-        const visualClosTarget = isRecovered ? THREE.MathUtils.clamp(targetClos, -4, 4) : predictedClos;
-        this.simClos += (visualClosTarget - this.simClos) * smoothAlpha;
-        this.simGimbal += (targetGimbal - this.simGimbal) * smoothAlpha;
+        if (!isLunar) {
+            this.simAlt += (predictedAlt - this.simAlt) * smoothAlpha;
+            const visualClosTarget = isRecovered ? THREE.MathUtils.clamp(targetClos, -4, 4) : predictedClos;
+            this.simClos += (visualClosTarget - this.simClos) * smoothAlpha;
+            this.simGimbal += (targetGimbal - this.simGimbal) * smoothAlpha;
+        }
 
         // RETRACT UMBILICAL SWING ARMS ONCE ENGINE IGNITES
-        const shouldRetractUmbilicals = isInFlight || isLost || this.simAlt > 0.5;
+        const shouldRetractUmbilicals = isInFlight || isLost || isLunar || this.simAlt > 0.5;
         this.umbilicalRetract += ((shouldRetractUmbilicals ? 1 : 0) - this.umbilicalRetract) * Math.min(1, dt * 3.5);
         this.umbilicalArms.forEach((pivot) => {
             pivot.rotation.y = this.umbilicalRetract * 1.15;
         });
 
-        // DETECT PAD STALL (INSUFFICIENT TWR — SHUDDER & PROGRESSIVE LEAN)
         const isPadStalling = isInFlight && this.simAlt < 0.8 && throttle > 20 && (Number(st.flightTimeSec) || 0) > 0.35;
 
-        if (this.crashPhase === "TIPPING") {
-            // GRAVITY-ACCELERATED TOPPLE ONTO CONCRETE LAUNCH PAD
+        // LUNAR DEPARTURE ORBITAL MANEUVER ANIMATION
+        if (this.lunarFinaleTriggered) {
+            this.lunarFinaleElapsed += dt;
+            const t = this.lunarFinaleElapsed;
+
+            // PITCH ROCKET TOWARD THE MOON & ACCELERATE ALONG TRANSLUNAR VECTOR
+            const pitchProgress = Math.min(1, t / 2.2);
+            this.rocketGroup.position.set(
+                this.simClos + this.moonDir.x * Math.max(0, t - 0.8) * 18,
+                this.padTopY + this.simAlt + this.moonDir.y * Math.max(0, t - 0.8) * 18,
+                this.moonDir.z * Math.max(0, t - 0.8) * 18
+            );
+            this.rocketGroup.rotation.set(
+                -0.68 * pitchProgress,
+                0,
+                0.42 * pitchProgress
+            );
+
+            // WIDE VACUUM TLI BURN PLUME
+            this.flameOuter.visible = true;
+            this.flameCore.visible = true;
+            const vacFlicker = 0.92 + Math.random() * 0.16;
+            this.flameOuterMat.color.setHex(0x88b8ff);
+            this.flameOuterMat.opacity = 0.52;
+            this.flameOuter.scale.set(3.2 * vacFlicker, 2.2 * vacFlicker, 3.2 * vacFlicker);
+            this.flameOuter.position.y = -17.5;
+            this.flameCore.scale.set(1.3, 1.4, 1.3);
+            this.flameCore.position.y = -10.0;
+            this.engineLight.intensity = 4.5;
+            this.vaporCone.visible = false;
+
+            if (!this.lunarOverlayFired && t >= 3.8) {
+                this.lunarOverlayFired = true;
+                if (typeof this.onLunarFinaleComplete === "function") {
+                    this.onLunarFinaleComplete();
+                }
+            }
+        } else if (this.crashPhase === "TIPPING") {
             this.tipAngularVel -= dt * 2.15 * this.tipDirection;
             this.tipAngle += this.tipAngularVel * dt;
 
@@ -740,7 +934,6 @@ class Xs01ThreeScene {
             this.flameOuter.scale.set(1.1, 0.7 + Math.random() * 0.5, 1.1);
             this.engineLight.intensity = 4.0 + Math.random() * 3.0;
 
-            // SPUTTERING FIRE & DARK SMOKE AS VEHICLE BREAKS LOOSE
             if (Math.random() < 0.9) {
                 const midX = this.rocketGroup.position.x - Math.sin(this.tipAngle) * 14;
                 const midY = this.padTopY + Math.cos(this.tipAngle) * 14;
@@ -751,14 +944,11 @@ class Xs01ThreeScene {
                     (Math.random() - 0.5) * 12,
                     6 + Math.random() * 10,
                     (Math.random() - 0.5) * 12,
-                    1.2,
-                    5,
-                    12,
+                    1.2, 5, 12,
                     Math.random() < 0.5 ? 0xff621a : 0x383836
                 );
             }
 
-            // IMPACT WITH CONCRETE DECK -> MASSIVE DETONATION & DEBRIS
             if (Math.abs(this.tipAngle) >= 1.28) {
                 const impactX = this.rocketGroup.position.x - Math.sin(this.tipAngle) * 20;
                 this.detonateRocket(impactX, this.padTopY + 3.5, 0);
@@ -779,22 +969,45 @@ class Xs01ThreeScene {
                     ? this.stallTilt + Math.sin(this.clockTime * 26) * 0.025
                     : THREE.MathUtils.clamp((-this.simGimbal * 0.65 - this.simVelX * 0.25) * (Math.PI / 180), -0.36, 0.36));
 
-            this.rocketGroup.rotation.z = tiltRad;
+            this.rocketGroup.rotation.set(0, 0, tiltRad);
             this.nozzlePivot.rotation.z = THREE.MathUtils.degToRad(this.simGimbal * 1.1);
         }
 
-        // ENGINE EXHAUST PLUME & SMOKE
-        const engineFiring = this.crashPhase === "NONE" && !isLost && !isRecovered && throttle > 1 && fuel > 0 && isInFlight;
-        if (this.crashPhase !== "TIPPING") {
+        // MAX-Q PRANDTL-GLAUERT VAPOR CONE
+        if (!this.lunarFinaleTriggered && isInFlight && st && this.simAlt < 22000) {
+            const qRatio = (Number(st.dynamicPressureKpa) || 0) / Math.max(1, Number(st.maxQLimitKpa) || 48);
+            if (qRatio > 0.52) {
+                this.vaporCone.visible = true;
+                const intensity = THREE.MathUtils.clamp((qRatio - 0.52) / 0.55, 0, 1);
+                this.vaporConeMat.opacity = intensity * (0.32 + Math.random() * 0.14);
+                const s = 0.85 + intensity * 0.4 + Math.random() * 0.08;
+                this.vaporCone.scale.set(s, 0.9 + intensity * 0.3, s);
+            } else {
+                this.vaporCone.visible = false;
+            }
+        } else if (!this.lunarFinaleTriggered) {
+            this.vaporCone.visible = false;
+        }
+
+        // ENGINE EXHAUST PLUME WITH REALISTIC VACUUM EXPANSION AT HIGH ALTITUDE
+        const engineFiring = !this.lunarFinaleTriggered && this.crashPhase === "NONE"
+            && !isLost && !isRecovered && throttle > 1 && fuel > 0 && isInFlight;
+        if (!this.lunarFinaleTriggered && this.crashPhase !== "TIPPING") {
             this.flameOuter.visible = engineFiring;
             this.flameCore.visible = engineFiring;
         }
 
         if (engineFiring) {
             const tFactor = throttle / 100;
+            const vacExpand = THREE.MathUtils.clamp((this.simAlt - 12000) / 48000, 0, 1);
             const flicker = 0.88 + Math.random() * 0.26;
-            const plumeLen = (0.55 + tFactor * 1.25) * flicker;
-            this.flameOuter.scale.set(0.8 + tFactor * 0.4, plumeLen, 0.8 + tFactor * 0.4);
+            const plumeWidth = (0.8 + tFactor * 0.4) * (1.0 + vacExpand * 2.1);
+            const plumeLen = (0.55 + tFactor * 1.25) * (1.0 + vacExpand * 0.75) * flicker;
+
+            this.flameOuterMat.color.setHex(0xffb338).lerp(new THREE.Color(0xd68aff), vacExpand * 0.55);
+            this.flameOuterMat.opacity = 0.9 - vacExpand * 0.42;
+
+            this.flameOuter.scale.set(plumeWidth, plumeLen, plumeWidth);
             this.flameOuter.position.y = -3.0 - plumeLen * 6.5;
             this.flameCore.scale.set(0.7 + tFactor * 0.35, plumeLen * 0.85, 0.7 + tFactor * 0.35);
             this.flameCore.position.y = -3.0 - plumeLen * 4.5;
@@ -815,7 +1028,7 @@ class Xs01ThreeScene {
                     16,
                     smokeColor
                 );
-            } else if (Math.random() < 0.72) {
+            } else if (this.simAlt < 32000 && Math.random() < 0.65 * (1 - vacExpand * 0.8)) {
                 this.spawnParticle(
                     this.simClos + (Math.random() - 0.5) * 2,
                     this.padTopY + this.simAlt - 2,
@@ -824,12 +1037,12 @@ class Xs01ThreeScene {
                     -10 - Math.random() * 8,
                     (Math.random() - 0.5) * 3,
                     1.1 + Math.random() * 0.7,
-                    3.5,
+                    3.5 + vacExpand * 4,
                     9,
                     0xdadcd6
                 );
             }
-        } else if (this.crashPhase === "NONE") {
+        } else if (!this.lunarFinaleTriggered && this.crashPhase === "NONE") {
             this.engineLight.intensity = 0;
             if (!isLost && this.simAlt < 5 && Math.random() < 0.16) {
                 this.spawnParticle(
@@ -839,14 +1052,11 @@ class Xs01ThreeScene {
                     2.8 + Math.random() * 2.5,
                     0.8,
                     (Math.random() - 0.5) * 2,
-                    2.6,
-                    3.0,
-                    4.5,
+                    2.6, 3.0, 4.5,
                     0xdde6ea
                 );
             }
         } else if (this.crashPhase === "DETONATED" && this.simAlt < 30 && Math.random() < 0.28) {
-            // LINGERING SMOLDERING PAD FIRE SMOKE AFTER EXPLOSION
             this.spawnParticle(
                 14 + (Math.random() - 0.5) * 12,
                 this.padTopY + 1,
@@ -854,20 +1064,16 @@ class Xs01ThreeScene {
                 2.5 + (Math.random() - 0.5) * 4,
                 7 + Math.random() * 6,
                 (Math.random() - 0.5) * 4,
-                2.8,
-                5,
-                14,
+                2.8, 5, 14,
                 Math.random() < 0.25 ? 0xff5a14 : 0x2e2d2b
             );
         }
 
-        // UPDATE EXPLOSION FLASH DECAY
         if (this.flashIntensity > 0) {
             this.flashIntensity = Math.max(0, this.flashIntensity - dt * 22);
             this.explosionLight.intensity = this.flashIntensity;
         }
 
-        // UPDATE TUMBLING 3D DEBRIS WITH GRAVITY & GROUND BOUNCE
         for (let i = 0; i < this.debrisList.length; i++) {
             const d = this.debrisList[i];
             d.vy -= 24.0 * dt;
@@ -898,32 +1104,17 @@ class Xs01ThreeScene {
         // SLIDING TOWER CATCH ARMS ALIGNED TO ROCKET UPPER COLLAR (+28m) UP TO 150m WINDOW
         const collarY = this.padTopY + this.simAlt + 28;
         const shouldTrackCatch = isRecovered || (st && st.targetAltitudeReached && this.simAlt < 175);
-        const targetCarriageY = shouldTrackCatch
-            ? THREE.MathUtils.clamp(collarY, 28, 184)
-            : 48;
+        const targetCarriageY = shouldTrackCatch ? THREE.MathUtils.clamp(collarY, 28, 184) : 48;
         const carriageRate = isRecovered ? 18 : 12;
         this.catchCarriage.position.y += (targetCarriageY - this.catchCarriage.position.y) * (1 - Math.exp(-carriageRate * dt));
 
         const targetArmClose = isRecovered ? 1.0 : (st && st.catchWindowActive ? 0.35 : 0.0);
         this.catchArmClosure += (targetArmClose - this.catchArmClosure) * (1 - Math.exp(-9 * dt));
-        // OPEN OUTWARD (+0.42 rad) -> CLAMP INWARD AROUND FUSELAGE (-0.14 rad)
         const armAngle = THREE.MathUtils.lerp(0.42, -0.14, this.catchArmClosure);
         this.leftCatchArm.rotation.y = armAngle;
         this.rightCatchArm.rotation.y = -armAngle;
 
-        // REALISTIC SKY GRADIENT: BRIGHT DAYTIME UP TO 2000m+, DARK STRATOSPHERE ONLY ABOVE 6000m+
-        const curBg = new THREE.Color();
-        if (this.simAlt <= 3500) {
-            const tLow = THREE.MathUtils.clamp(this.simAlt / 3500, 0, 1);
-            curBg.copy(this.lowSkyColor).lerp(this.highSkyColor, tLow);
-        } else {
-            const tHigh = THREE.MathUtils.clamp((this.simAlt - 3500) / 8500, 0, 1);
-            curBg.copy(this.highSkyColor).lerp(this.spaceColor, tHigh);
-        }
-        this.scene.background.copy(curBg);
-        this.scene.fog.color.copy(curBg);
-        this.scene.fog.density = 0.00042 * (1 - THREE.MathUtils.clamp(this.simAlt / 8000, 0, 0.85));
-        this.starMat.opacity = THREE.MathUtils.clamp((this.simAlt - 5500) / 4500, 0, 0.92);
+        this.updateAtmosphereVisuals();
 
         const pulse = 0.5 + 0.5 * Math.sin(this.clockTime * (this.isOverride ? 9.0 : 3.2));
         this.beaconLights.forEach((b) => b.scale.setScalar(0.85 + pulse * 0.55));
@@ -952,6 +1143,12 @@ class Xs01ThreeScene {
         }
 
         this.updateCamera(dt, engineFiring || this.crashPhase === "TIPPING");
+
+        // KEEP SKY DOME, STARFIELD & MOON ANCHORED AROUND CAMERA AT ANY ALTITUDE (UP TO 100km+)
+        this.skyDome.position.copy(this.camera.position);
+        this.stars.position.copy(this.camera.position);
+        this.moonMesh.position.copy(this.camera.position).addScaledVector(this.moonDir, 22000);
+        this.moonMesh.lookAt(this.camera.position);
     }
 
     updateCamera(dt, highVibration) {
@@ -960,7 +1157,19 @@ class Xs01ThreeScene {
             return;
         }
 
-        // ROCKET CENTER IS ALREADY SMOOTHED IN updateSimulationVisuals — LOCK DIRECTLY TO IT (ZERO SPEED LAG)
+        // WIDE ORBITAL SWEEP CAMERA FRAMING ROCKET DEPARTING TOWARD THE MOON
+        if (this.lunarFinaleTriggered) {
+            const rPos = this.rocketGroup.position;
+            const desiredPos = new THREE.Vector3(rPos.x + 48, rPos.y - 16, rPos.z + 82);
+            this.camera.fov += (54 - this.camera.fov) * (1 - Math.exp(-3 * dt));
+            this.camera.updateProjectionMatrix();
+            this.camera.position.lerp(desiredPos, 1 - Math.exp(-3.5 * dt));
+
+            const lookBetween = rPos.clone().add(new THREE.Vector3(-18, 26, -45));
+            this.camera.lookAt(lookBetween);
+            return;
+        }
+
         const rocketCenter = new THREE.Vector3(this.simClos, this.padTopY + this.simAlt + 18, 0);
         const mode = this.cameraModes[this.cameraModeIndex];
         const desiredPos = new THREE.Vector3();
@@ -972,12 +1181,10 @@ class Xs01ThreeScene {
             targetFov = THREE.MathUtils.clamp(48 - Math.log10(Math.max(100, dist) / 100) * 24, 14, 48);
             this.camera.position.lerp(desiredPos, 1 - Math.exp(-7 * dt));
         } else if (mode === "CHASE_CAM") {
-            // RIGID TRACKING MOUNT RELATIVE TO ROCKET — NEVER FALLS BEHIND AT HIGH VELOCITY
             desiredPos.set(this.simClos + 30, this.padTopY + this.simAlt + 20, 86);
             targetFov = 50;
             this.camera.position.copy(desiredPos);
         } else {
-            // TOWER CATCH ANGLE LOCKED TO ROCKET ALTITUDE
             desiredPos.set(-14, Math.max(40, this.padTopY + this.simAlt + 42), 86);
             targetFov = 46;
             this.camera.position.copy(desiredPos);
@@ -989,10 +1196,9 @@ class Xs01ThreeScene {
             this.camera.updateProjectionMatrix();
         }
 
-        // SUBTLE CONTINUOUS MICRO-VIBRATION APPLIED ON TOP OF EXACT ROCKET CENTER
         let shakeAmp = 0;
         if (highVibration && this.simAlt < 160) shakeAmp = 0.18;
-        if (this.state && this.state.dynamicPressureKpa > 26) shakeAmp = Math.max(shakeAmp, 0.14);
+        if (this.state && this.state.dynamicPressureKpa > 26 && this.simAlt < 25000) shakeAmp = Math.max(shakeAmp, 0.14);
         if (this.staticNoiseTime > 0) shakeAmp = 0.85;
 
         const lookTarget = rocketCenter.clone();
@@ -1018,7 +1224,8 @@ class Xs01ThreeScene {
             }
         }
 
-        ctx.strokeStyle = "rgba(51, 255, 102, 0.55)";
+        const hudAccent = this.lunarFinaleTriggered ? "#38b6ff" : "#33ff66";
+        ctx.strokeStyle = this.lunarFinaleTriggered ? "rgba(56, 182, 255, 0.72)" : "rgba(51, 255, 102, 0.55)";
         ctx.lineWidth = 1.4;
         const pad = 16;
         const len = 18;
@@ -1030,7 +1237,7 @@ class Xs01ThreeScene {
             ctx.stroke();
         });
 
-        ctx.strokeStyle = "rgba(255, 176, 0, 0.35)";
+        ctx.strokeStyle = this.lunarFinaleTriggered ? "rgba(56, 182, 255, 0.4)" : "rgba(255, 176, 0, 0.35)";
         ctx.beginPath();
         ctx.moveTo(w / 2 - 14, h / 2); ctx.lineTo(w / 2 - 5, h / 2);
         ctx.moveTo(w / 2 + 5, h / 2); ctx.lineTo(w / 2 + 14, h / 2);
@@ -1039,13 +1246,16 @@ class Xs01ThreeScene {
         ctx.stroke();
 
         ctx.font = "12px Courier New";
-        ctx.fillStyle = "#33ff66";
-        ctx.fillText(`OPTICAL TRACKER // ${this.getCameraModeLabel()} // 16MM`, 24, 30);
+        ctx.fillStyle = hudAccent;
+        ctx.fillText(`OPTICAL TRACKER // ${this.getCameraModeLabel()} // ${this.getAtmosphereLayerLabel()}`, 24, 30);
 
         const wind = this.state ? (Number(this.state.windAccelerationMps2) || 0) : 0;
-        const windDir = wind > 0.1 ? ">>>" : (wind < -0.1 ? "<<<" : "---");
-        ctx.fillStyle = "#ffb000";
-        ctx.fillText(`WIND: ${wind.toFixed(2)} m/s^2 ${windDir}`, w - 210, 30);
+        const windLabel = this.simAlt > 35000
+            ? "ATM: VACUUM"
+            : `WIND: ${wind.toFixed(2)} m/s^2 ${wind > 0.1 ? ">>>" : (wind < -0.1 ? "<<<" : "---")}`;
+        ctx.fillStyle = this.lunarFinaleTriggered ? "#38b6ff" : "#ffb000";
+        const wtw = ctx.measureText(windLabel).width;
+        ctx.fillText(windLabel, w - wtw - 24, 30);
 
         if (this.overlayText) {
             ctx.font = "bold 13px Courier New";
@@ -1056,7 +1266,7 @@ class Xs01ThreeScene {
             ctx.fillText(this.overlayText, (w - tw) / 2, 64);
         }
 
-        if (!this.cameraOverrideFn) {
+        if (!this.cameraOverrideFn && !this.lunarFinaleTriggered) {
             this.drawNavball(ctx, 76, h - 78, 50);
             this.drawMiniRadar(ctx, w - 154, h - 140, 132, 118);
         }
@@ -1129,13 +1339,14 @@ class Xs01ThreeScene {
     drawMiniRadar(ctx, x, y, w, h) {
         ctx.save();
         ctx.fillStyle = "rgba(4, 10, 6, 0.82)";
-        ctx.strokeStyle = "rgba(51, 255, 102, 0.55)";
+        ctx.strokeStyle = this.simAlt >= 12000 ? "rgba(56, 182, 255, 0.65)" : "rgba(51, 255, 102, 0.55)";
         ctx.lineWidth = 1;
         ctx.fillRect(x, y, w, h);
         ctx.strokeRect(x, y, w, h);
 
-        const maxAlt = Math.max(2300, this.simAlt + 300);
-        const mx = (clos) => x + w * 0.5 + THREE.MathUtils.clamp(clos / 400, -0.48, 0.48) * w;
+        const isDeepSpace = this.simAlt > 5000;
+        const maxAlt = isDeepSpace ? Math.max(100000, this.simAlt + 5000) : Math.max(2300, this.simAlt + 300);
+        const mx = (clos) => x + w * 0.5 + THREE.MathUtils.clamp(clos / (isDeepSpace ? 2500 : 400), -0.48, 0.48) * w;
         const my = (alt) => y + h - 8 - THREE.MathUtils.clamp(alt / maxAlt, 0, 1) * (h - 20);
 
         ctx.setLineDash([3, 3]);
@@ -1144,15 +1355,16 @@ class Xs01ThreeScene {
         ctx.moveTo(x + w / 2, y + 12); ctx.lineTo(x + w / 2, y + h - 8);
         ctx.stroke();
 
-        const targetY = my(2000);
-        ctx.strokeStyle = this.state && this.state.targetAltitudeReached ? "#33ff66" : "#ffb000";
+        const gateAlt = isDeepSpace ? 100000 : 2000;
+        const targetY = my(gateAlt);
+        ctx.strokeStyle = isDeepSpace ? "#38b6ff" : (this.state && this.state.targetAltitudeReached ? "#33ff66" : "#ffb000");
         ctx.beginPath();
         ctx.moveTo(x + 4, targetY); ctx.lineTo(x + w - 4, targetY);
         ctx.stroke();
         ctx.setLineDash([]);
 
         if (this.trail.length > 1) {
-            ctx.strokeStyle = "#33ff66";
+            ctx.strokeStyle = isDeepSpace ? "#38b6ff" : "#33ff66";
             ctx.lineWidth = 1.2;
             ctx.beginPath();
             this.trail.forEach((pt, idx) => {
@@ -1164,14 +1376,14 @@ class Xs01ThreeScene {
             ctx.stroke();
         }
 
-        ctx.fillStyle = this.state && this.state.status === "LOST" ? "#ff3b30" : "#ffb000";
+        ctx.fillStyle = this.state && this.state.status === "LOST" ? "#ff3b30" : (isDeepSpace ? "#38b6ff" : "#ffb000");
         ctx.beginPath();
         ctx.arc(mx(this.simClos), my(this.simAlt), 3, 0, Math.PI * 2);
         ctx.fill();
 
         ctx.font = "9px Courier New";
-        ctx.fillStyle = "#789182";
-        ctx.fillText("RADAR 2000m", x + 6, y + 10);
+        ctx.fillStyle = isDeepSpace ? "#38b6ff" : "#789182";
+        ctx.fillText(isDeepSpace ? "KARMAN 100km" : "RADAR 2000m", x + 6, y + 10);
         ctx.restore();
     }
 

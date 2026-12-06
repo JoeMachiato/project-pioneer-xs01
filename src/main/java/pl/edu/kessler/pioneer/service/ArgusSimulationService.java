@@ -27,6 +27,7 @@ public class ArgusSimulationService {
     public static final double CATCH_MAX_DESCENT_SPEED_MPS = 40.0;
     public static final double CATCH_MAX_CLOS_DEVIATION_M = 30.0;
     public static final double RANGE_SAFETY_LIMIT_M = 380.0;
+    public static final double LUNAR_DEPARTURE_ALT_M = 100_000.0;
 
     private final TestMissionRepository missionRepository;
     private final ArgusTelemetryLogRepository telemetryLogRepository;
@@ -39,7 +40,7 @@ public class ArgusSimulationService {
         TestMission mission = loadMissionWithVehicle(missionId);
         Vehicle vehicle = mission.getVehicle();
 
-        if (mission.getStatus() == MissionStatus.RECOVERED || mission.getStatus() == MissionStatus.LOST) {
+        if (mission.getStatus() == MissionStatus.RECOVERED || mission.getStatus() == MissionStatus.LOST || mission.getStatus() == MissionStatus.LUNAR_TRANSIT) {
             return buildFinalStateFromDatabase(mission);
         }
 
@@ -73,8 +74,10 @@ public class ArgusSimulationService {
     public ArgusStateDto stepSimulation(Long missionId, FcsCommandDto command) {
         TestMission mission = loadMissionWithVehicle(missionId);
 
-        if (mission.getStatus() == MissionStatus.RECOVERED || mission.getStatus() == MissionStatus.LOST) {
-            activeSessions.remove(missionId);
+        if (mission.getStatus() == MissionStatus.RECOVERED
+                || mission.getStatus() == MissionStatus.LOST
+                || mission.getStatus() == MissionStatus.LUNAR_TRANSIT) {
+            activeSessions.remove(missionId); 
             return buildFinalStateFromDatabase(mission);
         }
 
@@ -175,10 +178,10 @@ public class ArgusSimulationService {
         double thrustY = thrustN * Math.cos(gimbalRad);
         double accelY = (thrustY + dragY) / totalMass - GRAVITY;
 
-        // CROSSWIND DISTURBANCE & FCS-1 CLOS CONTROL AUTHORITY
+        // CROSSWIND ATTENUATES WITH ATMOSPHERIC DENSITY (ZERO WIND IN VACUUM)
+        double atmFactor = Math.min(1.0, rho / 1.225);
         s.windAccelX = (s.altitude > 30.0)
-                ? 2.2 * Math.sin(s.flightTimeSec * 0.45) + 0.9 * Math.cos(s.flightTimeSec * 0.19)
-                : 0.0;
+            ? (2.2 * Math.sin(s.flightTimeSec * 0.45) + 0.9 * Math.cos(s.flightTimeSec * 0.19)) * atmFactor : 0.0;
 
         double lateralControlAccel;
         if (effectiveThrottle > 0.02) {
@@ -242,8 +245,8 @@ public class ArgusSimulationService {
             return;
         }
 
-        // FAILURE CHECK 3: RANGE SAFETY CORRIDOR BREACH (CLOS DEVIATION)
-        if (Math.abs(s.closDeviation) > RANGE_SAFETY_LIMIT_M) {
+        // FAILURE CHECK 3: RANGE SAFETY CORRIDOR BREACH (ACTIVE ONLY BELOW 12km)
+        if (s.altitude < 12_000.0 && Math.abs(s.closDeviation) > RANGE_SAFETY_LIMIT_M) {
             s.finish(MissionStatus.LOST, "LOST",
                     "RANGE SAFETY TERMINATION — VEHICLE EXCEEDED CLOS CORRIDOR!");
             return;
@@ -255,6 +258,13 @@ public class ArgusSimulationService {
             double impactSpeed = Math.abs(s.velocityY);
             s.finish(MissionStatus.LOST, "LOST",
                     String.format("VEHICLE IMPACT WITH TERRAIN AT %.1f m/s — BOOSTER DESTROYED", impactSpeed));
+            return;
+        }
+
+        // SECRET ENDING: TRANSLUNAR INJECTION ABOVE KARMAN LINE (100 km)
+        if (s.altitude >= LUNAR_DEPARTURE_ALT_M && s.velocityY > 0.0) {
+            s.finish(MissionStatus.LUNAR_TRANSIT, "LUNAR_TRANSIT",
+                    "EARTH DEPARTURE // TRANSLUNAR INJECTION CONFIRMED — OPERATOR IGNORED RECOVERY ORDER, VEHICLE ON LUNAR TRAJECTORY");
             return;
         }
 
@@ -270,7 +280,11 @@ public class ArgusSimulationService {
             }
         } else {
             s.phase = "ASCENT";
-            if (!s.targetAltitudeReached) {
+            if (s.altitude >= 50_000.0) {
+                s.eventMessage = "MESOSPHERE / VACUUM TRANSITION — APPROACHING KARMAN LINE (100 km) LUNAR ESCAPE";
+            } else if (s.altitude >= 12_000.0) {
+                s.eventMessage = "STRATOSPHERE ENTRY — WARNING: RECOVERY ORDER IGNORED, EXOATMOSPHERIC TRAJECTORY";
+            } else if (!s.targetAltitudeReached) {
                 s.eventMessage = "ASCENT NOMINAL — CLIMB ABOVE 2000m AND MAINTAIN CLOS ALIGNMENT";
             }
         }

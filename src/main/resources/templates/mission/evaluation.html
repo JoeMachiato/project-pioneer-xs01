@@ -31,9 +31,11 @@
                     </h1>
                 </div>
                 <span class="badge"
-                      th:style="${mission.status.name() == 'RECOVERED'} ? 'border-color: var(--phosphor); color: var(--phosphor); font-size: 0.95rem;'
-                              : (${mission.status.name() == 'LOST'} ? 'border-color: var(--danger); color: var(--danger); font-size: 0.95rem;' : 'font-size: 0.95rem;')"
-                      th:text="'OUTCOME: ' + ${mission.status}">
+                        th:style="${mission.status.name() == 'RECOVERED'} ? 'border-color: var(--phosphor); color: var(--phosphor); font-size: 0.95rem;'
+                            : (${mission.status.name() == 'LOST'} ? 'border-color: var(--danger); color: var(--danger); font-size: 0.95rem;'
+                            : (${mission.status.name() == 'LUNAR_TRANSIT'} ? 'border-color: #38b6ff; color: #8fd4ff; box-shadow: 0 0 14px rgba(56,182,255,0.35); font-size: 0.95rem;'
+                            : 'font-size: 0.95rem;'))"
+                        th:text="'OUTCOME: ' + ${mission.status}">
                     OUTCOME
                 </span>
             </div>
@@ -100,7 +102,27 @@
                 </div>
             </div>
         </div>
-
+        <!-- DEEP SPACE / LUNAR TRAJECTORY SPECIAL ADDENDUM -->
+        <div th:if="${mission.status.name() == 'LUNAR_TRANSIT'}"
+             class="panel lunar-photo-frame"
+             style="margin-top: 1.25rem; padding: 1.25rem;">
+            <div class="panel-header" style="color: #38b6ff; border-bottom-color: rgba(56, 182, 255, 0.4);">
+                DEEP SPACE NETWORK ADDENDUM // EARTH DEPARTURE &amp; TRANSLUNAR INJECTION
+            </div>
+            <p style="color: #8fd4ff; font-size: 0.88rem; margin-bottom: 1rem;">
+                <strong>OFFICIAL INCIDENT NOTE:</strong> OPERATOR IGNORED 2000m RECOVERY ORDER — VEHICLE EXCEEDED KARMAN LINE (100 km) AND ENTERED LUNAR TRAJECTORY.
+            </p>
+            <div style="position: relative; max-width: 780px; margin: 0 auto; border: 1px solid rgba(56, 182, 255, 0.55); background: #03070d;">
+                <img th:src="@{/img/lunar-landing.png}"
+                     alt="Lunar Surface Photographic Record"
+                     style="width: 100%; max-height: 460px; object-fit: cover; display: block;"
+                     onload="this.nextElementSibling.style.display='none';"
+                     onerror="this.style.display='none';">
+                <div style="padding: 2.2rem 1.2rem; text-align: center; color: #38b6ff; font-size: 0.8rem;">
+                    DSN PHOTOGRAPHIC PLATE PENDING — PLACE IMAGE AT /static/img/lunar-landing.png
+                </div>
+            </div>
+        </div>
         <!-- ARGUS POSTGRESQL TELEMETRY LOG TABLE -->
         <div class="panel">
             <div class="panel-header">SECTION B — ARGUS TELEMETRY TAPE LOG (POSTGRESQL)</div>
@@ -135,7 +157,6 @@
             </div>
         </div>
     </div>
-
     <script>
         document.addEventListener("DOMContentLoaded", async () => {
             const root = document.getElementById("eval-root");

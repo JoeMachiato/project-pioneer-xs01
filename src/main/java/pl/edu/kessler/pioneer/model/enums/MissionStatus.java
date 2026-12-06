@@ -5,5 +5,6 @@ public enum MissionStatus {
     OVERRIDDEN,
     IN_FLIGHT,
     RECOVERED,
-    LOST
+    LOST,
+    LUNAR_TRANSIT
 }

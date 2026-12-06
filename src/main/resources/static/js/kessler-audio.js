@@ -9,6 +9,8 @@ class KesslerAudioEngine {
         this.briefingNodes = [];
         this.walkoutGain = null;
         this.walkoutNodes = [];
+        this.engineState = null;
+        this.lastThrottleNonZero = false;
     }
 
     init() {
@@ -56,9 +58,17 @@ class KesslerAudioEngine {
     toggleMute() {
         this.muted = !this.muted;
         localStorage.setItem("kessler_audio_muted", String(this.muted));
+
         if (this.masterGain && this.ctx) {
             this.masterGain.gain.setTargetAtTime(this.muted ? 0.0 : 0.72, this.ctx.currentTime, 0.04);
         }
+
+        [this.highAltAudioEl, this.lunarAudioEl].forEach((el) => {
+            if (el) {
+                el.volume = this.muted ? 0.0 : (Number(el.dataset.targetVol) || 0.65);
+            }
+        });
+
         return this.muted;
     }
 
@@ -875,6 +885,821 @@ class KesslerAudioEngine {
             this.playNoiseBurst(now + 0.45, 0.65, 3200, 0.24);
             this.playTone(now + 0.85, 980, 980, 2.4, "sine", 0.11, true);
         }
+    }
+
+    // PRE-LAUNCH WARMUP: LOX VENTING, VALVE CLUNKS & RISING TURBOPUMP WHINE (T-3 -> T-0)
+    playPreLaunchWarmup() {
+        if (!this.init()) return;
+        const now = this.ctx.currentTime;
+
+        // CRYOGENIC LOX VENT HISS
+        this.playNoiseBurst(now, 2.25, 2600, 0.075);
+
+        // HEAVY PNEUMATIC VALVE CLUNKS AT T-2.2s AND T-1.1s
+        [0.05, 1.15, 1.85].forEach((offset) => {
+            this.playTone(now + offset, 150, 48, 0.12, "triangle", 0.24, false);
+            this.playNoiseBurst(now + offset, 0.06, 820, 0.14);
+        });
+
+        // TURBOPUMP SPOOL-UP WHINE (160 Hz -> 940 Hz)
+        const pumpOsc = this.ctx.createOscillator();
+        const pumpSub = this.ctx.createOscillator();
+        const pumpFilter = this.ctx.createBiquadFilter();
+        const pumpGain = this.ctx.createGain();
+
+        pumpOsc.type = "sawtooth";
+        pumpSub.type = "triangle";
+        pumpOsc.frequency.setValueAtTime(160, now + 0.35);
+        pumpOsc.frequency.exponentialRampToValueAtTime(940, now + 2.25);
+        pumpSub.frequency.setValueAtTime(80, now + 0.35);
+        pumpSub.frequency.exponentialRampToValueAtTime(240, now + 2.25);
+
+        pumpFilter.type = "bandpass";
+        pumpFilter.frequency.setValueAtTime(420, now + 0.35);
+        pumpFilter.frequency.exponentialRampToValueAtTime(1400, now + 2.25);
+        pumpFilter.Q.value = 2.6;
+
+        pumpGain.gain.setValueAtTime(0.0001, now + 0.35);
+        pumpGain.gain.exponentialRampToValueAtTime(0.11, now + 2.15);
+        pumpGain.gain.exponentialRampToValueAtTime(0.0001, now + 2.45);
+
+        pumpOsc.connect(pumpFilter);
+        pumpSub.connect(pumpFilter);
+        pumpFilter.connect(pumpGain);
+        pumpGain.connect(this.dryBus);
+
+        pumpOsc.start(now + 0.35);
+        pumpSub.start(now + 0.35);
+        pumpOsc.stop(now + 2.5);
+        pumpSub.stop(now + 2.5);
+
+        // DEEP IGNITION CHAMBER RUMBLE SWELL JUST BEFORE LIFTOFF
+        const rumble = this.ctx.createOscillator();
+        const rGain = this.ctx.createGain();
+        rumble.type = "sawtooth";
+        rumble.frequency.setValueAtTime(42, now + 1.4);
+        rumble.frequency.linearRampToValueAtTime(64, now + 2.3);
+        rGain.gain.setValueAtTime(0.0001, now + 1.4);
+        rGain.gain.linearRampToValueAtTime(0.22, now + 2.25);
+        rGain.gain.exponentialRampToValueAtTime(0.0001, now + 2.55);
+        rumble.connect(rGain);
+        rGain.connect(this.dryBus);
+        rumble.start(now + 1.4);
+        rumble.stop(now + 2.6);
+    }
+
+    // CONTINUOUS REAL-TIME ROCKET ENGINE SYNTH (THROTTLE + CRACKLE + MAX-Q + VACUUM SILENCE)
+    startRocketEngine() {
+        if (!this.init()) return;
+        if (this.engineState) return;
+
+        const now = this.ctx.currentTime;
+
+        // 2-SECOND LOOPING PINK-WEIGHTED NOISE BUFFER
+        const len = this.ctx.sampleRate * 2;
+        const buf = this.ctx.createBuffer(1, len, this.ctx.sampleRate);
+        const data = buf.getChannelData(0);
+        let b0 = 0, b1 = 0, b2 = 0;
+        for (let i = 0; i < len; i++) {
+            const white = Math.random() * 2 - 1;
+            b0 = 0.997 * b0 + white * 0.029;
+            b1 = 0.985 * b1 + white * 0.032;
+            b2 = 0.950 * b2 + white * 0.048;
+            data[i] = Math.max(-1, Math.min(1, (b0 + b1 + b2 + white * 0.18) * 2.2));
+        }
+
+        // LAYER 1: ATMOSPHERIC ROAR & SHOCKWAVE CRACKLE (FADES TO ZERO IN VACUUM)
+        const roarSrc = this.ctx.createBufferSource();
+        roarSrc.buffer = buf;
+        roarSrc.loop = true;
+
+        const shaper = this.ctx.createWaveShaper();
+        shaper.curve = this.createDistortionCurve(28);
+
+        const roarFilter = this.ctx.createBiquadFilter();
+        roarFilter.type = "lowpass";
+        roarFilter.frequency.setValueAtTime(420, now);
+        roarFilter.Q.value = 1.1;
+
+        const roarGain = this.ctx.createGain();
+        roarGain.gain.setValueAtTime(0.0001, now);
+
+        roarSrc.connect(shaper);
+        shaper.connect(roarFilter);
+        roarFilter.connect(roarGain);
+        roarGain.connect(this.dryBus);
+
+        // LAYER 2: HULL-CONDUCTED SUB-BASS VIBRATION (REMAINS AUDIBLE EVEN IN VACUUM)
+        const hullOsc = this.ctx.createOscillator();
+        hullOsc.type = "triangle";
+        hullOsc.frequency.setValueAtTime(46, now);
+
+        const hullFilter = this.ctx.createBiquadFilter();
+        hullFilter.type = "lowpass";
+        hullFilter.frequency.setValueAtTime(110, now);
+
+        const hullGain = this.ctx.createGain();
+        hullGain.gain.setValueAtTime(0.0001, now);
+
+        hullOsc.connect(hullFilter);
+        hullFilter.connect(hullGain);
+        hullGain.connect(this.dryBus);
+
+        // LAYER 3: AERODYNAMIC MAX-Q BUFFETING WIND
+        const windSrc = this.ctx.createBufferSource();
+        windSrc.buffer = buf;
+        windSrc.loop = true;
+
+        const windFilter = this.ctx.createBiquadFilter();
+        windFilter.type = "bandpass";
+        windFilter.frequency.setValueAtTime(360, now);
+        windFilter.Q.value = 1.8;
+
+        const windGain = this.ctx.createGain();
+        windGain.gain.setValueAtTime(0.0001, now);
+
+        windSrc.connect(windFilter);
+        windFilter.connect(windGain);
+        windGain.connect(this.dryBus);
+
+        roarSrc.start(now);
+        hullOsc.start(now);
+        windSrc.start(now);
+
+        this.engineState = {
+            roarSrc, roarFilter, roarGain,
+            hullOsc, hullGain,
+            windSrc, windFilter, windGain
+        };
+        this.lastThrottleNonZero = true;
+    }
+
+    updateRocketEngine(throttlePct, altitudeM, dynamicPressureKpa, maxQLimitKpa) {
+        if (!this.engineState || !this.ctx) return;
+
+        const now = this.ctx.currentTime;
+        const thr = Math.max(0, Math.min(1, (Number(throttlePct) || 0) / 100));
+        const alt = Math.max(0, Number(altitudeM) || 0);
+        const qRatio = Math.max(0, Math.min(1.3, (Number(dynamicPressureKpa) || 0) / Math.max(1, Number(maxQLimitKpa) || 48)));
+
+        // MECO CUTOFF THUMP WHEN ENGINE SHUTS DOWN MID-FLIGHT
+        if (this.lastThrottleNonZero && thr < 0.02) {
+            this.playTone(now, 95, 32, 0.24, "sine", 0.2, false);
+        }
+        this.lastThrottleNonZero = thr >= 0.02;
+
+        // ATMOSPHERIC SOUND TRANSMISSION FADES SMOOTHLY INTO VACUUM SILENCE (~0-55km)
+        const airTransmission = Math.exp(-alt / 16000);
+        const padTrenchBoost = alt < 220 ? (1.0 + (1 - alt / 220) * 0.45) : 1.0;
+
+        const targetRoarGain = Math.max(0.0001, thr * 0.34 * airTransmission * padTrenchBoost);
+        const targetRoarFreq = 180 + thr * 680 * airTransmission + (alt < 200 ? 320 : 0);
+
+        // HULL RUMBLE REMAINS SUBTLY AUDIBLE THROUGH STRUCTURE EVEN IN SPACE
+        const targetHullGain = Math.max(0.0001, thr * (0.14 + 0.07 * (1 - airTransmission)));
+        const targetHullFreq = 38 + thr * 22;
+
+        // MAX-Q AERODYNAMIC BUFFETING
+        const windIntensity = qRatio > 0.3 ? Math.min(1, (qRatio - 0.3) / 0.7) : 0;
+        const targetWindGain = Math.max(0.0001, windIntensity * 0.24 * airTransmission);
+        const targetWindFreq = 260 + windIntensity * 540;
+
+        this.engineState.roarGain.gain.setTargetAtTime(targetRoarGain, now, 0.08);
+        this.engineState.roarFilter.frequency.setTargetAtTime(targetRoarFreq, now, 0.08);
+        this.engineState.hullGain.gain.setTargetAtTime(targetHullGain, now, 0.08);
+        this.engineState.hullOsc.frequency.setTargetAtTime(targetHullFreq, now, 0.08);
+        this.engineState.windGain.gain.setTargetAtTime(targetWindGain, now, 0.1);
+        this.engineState.windFilter.frequency.setTargetAtTime(targetWindFreq, now, 0.1);
+    }
+
+    stopRocketEngine(fadeSec = 0.35) {
+        if (!this.engineState || !this.ctx) return;
+        const now = this.ctx.currentTime;
+        const es = this.engineState;
+        this.engineState = null;
+
+        [es.roarGain, es.hullGain, es.windGain].forEach((g) => {
+            try {
+                g.gain.cancelScheduledValues(now);
+                g.gain.setValueAtTime(Math.max(0.0001, g.gain.value), now);
+                g.gain.exponentialRampToValueAtTime(0.0001, now + fadeSec);
+            } catch {}
+        });
+
+        setTimeout(() => {
+            [es.roarSrc, es.hullOsc, es.windSrc].forEach((src) => {
+                try { src.stop(); } catch {}
+            });
+        }, Math.ceil(fadeSec * 1000) + 60);
+    }
+
+    // HYBRID AUDIO LOADER WITH OPTIONAL SMOOTH FADE-IN
+    tryPlayCustomTrack(url, slotName, { volume = 0.65, loop = false, fadeInSec = 0, onFallback } = {}) {
+        const fallback = () => {
+            if (typeof onFallback === "function") onFallback();
+        };
+
+        fetch(url, { method: "HEAD" })
+            .then((res) => {
+                const ct = (res.headers.get("content-type") || "").toLowerCase();
+                if (!res.ok || (!ct.startsWith("audio/") && !ct.includes("octet-stream"))) {
+                    fallback();
+                    return;
+                }
+
+                if (slotName === "highAltAudioEl" && !this.highAltActive) return;
+
+                this.stopCustomTrack(slotName, 0.15);
+                const audio = new Audio(url);
+                audio.loop = loop;
+                audio.dataset.targetVol = String(volume);
+                audio.volume = (this.muted || fadeInSec > 0) ? 0 : volume;
+                this[slotName] = audio;
+
+                audio.play().then(() => {
+                    if (fadeInSec > 0) {
+                        const startTs = performance.now();
+                        audio._fadeTimer = setInterval(() => {
+                            if (this[slotName] !== audio) {
+                                clearInterval(audio._fadeTimer);
+                                return;
+                            }
+                            const progress = Math.min(1, (performance.now() - startTs) / (fadeInSec * 1000));
+                            const target = this.muted ? 0 : volume;
+                            // SMOOTH S-CURVE FADE-IN
+                            audio.volume = target * (progress * progress * (3 - 2 * progress));
+                            if (progress >= 1) {
+                                clearInterval(audio._fadeTimer);
+                                audio._fadeTimer = null;
+                            }
+                        }, 30);
+                    }
+                }).catch(() => {
+                    this[slotName] = null;
+                    fallback();
+                });
+            })
+            .catch(() => fallback());
+    }
+
+    // EXPONENTIAL PERCEPTUAL FADE-OUT (NO ABRUPT CUTOFF)
+    stopCustomTrack(slotName, fadeSec = 0.4) {
+        const audio = this[slotName];
+        if (!audio) return;
+        this[slotName] = null;
+
+        if (audio._fadeTimer) {
+            clearInterval(audio._fadeTimer);
+            audio._fadeTimer = null;
+        }
+
+        const startVol = audio.volume;
+        if (startVol <= 0.005 || fadeSec <= 0.05) {
+            try { audio.pause(); audio.currentTime = 0; } catch {}
+            return;
+        }
+
+        const startTs = performance.now();
+        const fadeTimer = setInterval(() => {
+            const progress = Math.min(1, (performance.now() - startTs) / (fadeSec * 1000));
+            const nextVol = startVol * Math.pow(1 - progress, 2.0);
+            if (progress >= 1 || nextVol <= 0.004) {
+                clearInterval(fadeTimer);
+                try {
+                    audio.volume = 0;
+                    audio.pause();
+                    audio.currentTime = 0;
+                } catch {}
+            } else {
+                audio.volume = nextVol;
+            }
+        }, 30);
+    }
+
+    // CINEMATIC KARMAN-LINE TRANSITION STINGER (SUB-BOOM + REVERB WASH THAT GLUES BOTH TRACKS)
+    playLunarTransitionStinger() {
+        if (!this.ctx) return;
+        const ctx = this.ctx;
+        const now = ctx.currentTime;
+
+        // DEEP CINEMATIC SUB-DROP (105 Hz -> 34 Hz)
+        const sub = ctx.createOscillator();
+        const subG = ctx.createGain();
+        sub.type = "sine";
+        sub.frequency.setValueAtTime(105, now);
+        sub.frequency.exponentialRampToValueAtTime(34, now + 1.6);
+
+        subG.gain.setValueAtTime(0.0001, now);
+        subG.gain.linearRampToValueAtTime(0.38, now + 0.04);
+        subG.gain.exponentialRampToValueAtTime(0.0001, now + 2.3);
+
+        sub.connect(subG);
+        subG.connect(this.dryBus);
+        sub.start(now);
+        sub.stop(now + 2.4);
+
+        // ETHEREAL HIGH-ALTITUDE REVERB WASH (MASKS TEMPO & KEY CHANGE)
+        const len = Math.floor(ctx.sampleRate * 2.4);
+        const buf = ctx.createBuffer(1, len, ctx.sampleRate);
+        const data = buf.getChannelData(0);
+        for (let i = 0; i < len; i++) data[i] = Math.random() * 2 - 1;
+
+        const src = ctx.createBufferSource();
+        src.buffer = buf;
+
+        const flt = ctx.createBiquadFilter();
+        flt.type = "bandpass";
+        flt.frequency.setValueAtTime(2400, now);
+        flt.frequency.exponentialRampToValueAtTime(320, now + 2.2);
+        flt.Q.value = 1.2;
+
+        const g = ctx.createGain();
+        g.gain.setValueAtTime(0.0001, now);
+        g.gain.linearRampToValueAtTime(0.14, now + 0.12);
+        g.gain.exponentialRampToValueAtTime(0.0001, now + 2.3);
+
+        src.connect(flt);
+        flt.connect(g);
+        g.connect(this.reverbBus);
+        src.start(now);
+        src.stop(now + 2.35);
+    }
+
+    stopHighAltitudeTheme(fadeSec = 0.45) {
+        this.stopCustomTrack("highAltAudioEl", fadeSec);
+
+        const timerToStop = this.highAltLoopTimer;
+        this.highAltLoopTimer = null;
+
+        if (!this.ctx || !this.highAltGain) {
+            this.highAltActive = false;
+            if (timerToStop) clearInterval(timerToStop);
+            return;
+        }
+
+        const now = this.ctx.currentTime;
+        const g = this.highAltGain;
+        this.highAltGain = null;
+
+        try {
+            g.gain.cancelScheduledValues(now);
+            g.gain.setValueAtTime(Math.max(0.0001, g.gain.value), now);
+            g.gain.exponentialRampToValueAtTime(0.0001, now + fadeSec);
+        } catch {}
+
+        // KEEP SEQUENCER RUNNING WHILE GAIN FADES OUT, THEN KILL IT AT ZERO
+        setTimeout(() => {
+            if (!this.highAltGain) this.highAltActive = false;
+            if (timerToStop) clearInterval(timerToStop);
+            try { g.disconnect(); } catch {}
+        }, Math.ceil(fadeSec * 1000) + 80);
+    }
+
+    // SEAMLESS CROSSFADE AT 100km: 2.4s FADE-OUT + STINGER + IMMEDIATE WARM ENTRY OF VICTORY THEME
+    playLunarDepartureChime() {
+        if (!this.init()) return;
+        this.stopLunarTheme(0.2);
+        this.lunarTimers = [];
+
+        // 1. DISSOLVE HIGH-ALTITUDE TRACK SMOOTHLY OVER 2.4s
+        this.stopHighAltitudeTheme(2.4);
+
+        // 2. MASK THE HARMONIC & TEMPO SHIFT WITH A DEEP-SPACE IMPACT STINGER
+        this.playLunarTransitionStinger();
+
+        // 3. BRING VICTORY THEME IN RIGHT AWAY (SHORT 0.6s FADE-IN SO QUIET INTRO IS AUDIBLE)
+        const delayId = setTimeout(() => {
+            this.tryPlayCustomTrack("/audio/lunar-victory.mp3", "lunarAudioEl", {
+                volume: 0.78,
+                loop: false,
+                fadeInSec: 0.6,
+                onFallback: () => this.playLunarDepartureSynth()
+            });
+        }, 250);
+        this.lunarTimers.push(delayId);
+    }
+
+    startHighAltitudeTheme() {
+        if (!this.init()) return;
+        if (this.highAltActive) return;
+
+        this.stopLunarTheme(0.25);
+        this.highAltActive = true;
+
+        this.tryPlayCustomTrack("/audio/frozone-10km.mp3", "highAltAudioEl", {
+            volume: 0.62,
+            loop: true,
+            onFallback: () => {
+                if (this.highAltActive) this.startHighAltitudeSynth();
+            }
+        });
+    }
+
+    // 10km+ EXOATMOSPHERIC ADRENALINE THEME (LIGHTWEIGHT LOOKAHEAD SEQUENCER, ~146 BPM)
+    startHighAltitudeSynth() {
+        const ctx = this.ctx;
+        const bus = ctx.createGain();
+        bus.gain.setValueAtTime(0.0001, ctx.currentTime);
+        bus.gain.linearRampToValueAtTime(0.85, ctx.currentTime + 0.2);
+        bus.connect(this.dryBus);
+        bus.connect(this.reverbBus);
+        this.highAltGain = bus;
+
+        // SHARED PERSISTENT FILTERS (ONLY 3 FILTERS TOTAL INSTEAD OF HUNDREDS — ZERO AUDIO THREAD STALL)
+        const leadFilter = ctx.createBiquadFilter();
+        leadFilter.type = "lowpass";
+        leadFilter.frequency.value = 3400;
+        leadFilter.Q.value = 1.6;
+        leadFilter.connect(bus);
+
+        const bassFilter = ctx.createBiquadFilter();
+        bassFilter.type = "lowpass";
+        bassFilter.frequency.value = 460;
+        bassFilter.Q.value = 1.0;
+        bassFilter.connect(bus);
+
+        const hatFilter = ctx.createBiquadFilter();
+        hatFilter.type = "highpass";
+        hatFilter.frequency.value = 7200;
+        hatFilter.connect(bus);
+
+        // SINGLE REUSABLE HI-HAT NOISE BUFFER
+        const hatLen = Math.floor(ctx.sampleRate * 0.045);
+        const hatBuf = ctx.createBuffer(1, hatLen, ctx.sampleRate);
+        const hatData = hatBuf.getChannelData(0);
+        for (let i = 0; i < hatLen; i++) hatData[i] = Math.random() * 2 - 1;
+
+        const stepDur = (60 / 146) / 4; // 16th note (~0.1027s)
+
+        const playKick = (t) => {
+            const osc = ctx.createOscillator();
+            const g = ctx.createGain();
+            osc.type = "sine";
+            osc.frequency.setValueAtTime(165, t);
+            osc.frequency.exponentialRampToValueAtTime(42, t + 0.11);
+
+            g.gain.setValueAtTime(0.0001, t);
+            g.gain.linearRampToValueAtTime(0.42, t + 0.006);
+            g.gain.exponentialRampToValueAtTime(0.0001, t + 0.22);
+
+            osc.connect(g);
+            g.connect(bus);
+            osc.onended = () => { try { g.disconnect(); } catch {} };
+            osc.start(t);
+            osc.stop(t + 0.24);
+        };
+
+        const playHat = (t, vol = 0.07) => {
+            const src = ctx.createBufferSource();
+            src.buffer = hatBuf;
+            const g = ctx.createGain();
+            g.gain.setValueAtTime(vol, t);
+            g.gain.exponentialRampToValueAtTime(0.0001, t + 0.042);
+
+            src.connect(g);
+            g.connect(hatFilter);
+            src.onended = () => { try { g.disconnect(); } catch {} };
+            src.start(t);
+            src.stop(t + 0.046);
+        };
+
+        const playSuperSaw = (t, freq, dur, vol = 0.075) => {
+            const g = ctx.createGain();
+            g.gain.setValueAtTime(0.0001, t);
+            g.gain.linearRampToValueAtTime(vol, t + 0.012);
+            g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+            g.connect(leadFilter);
+
+            [-11, 11].forEach((det, idx) => {
+                const osc = ctx.createOscillator();
+                osc.type = "sawtooth";
+                osc.frequency.setValueAtTime(freq, t);
+                osc.detune.value = det;
+                osc.connect(g);
+                if (idx === 0) {
+                    osc.onended = () => { try { g.disconnect(); } catch {} };
+                }
+                osc.start(t);
+                osc.stop(t + dur + 0.02);
+            });
+        };
+
+        const playBass = (t, freq, dur) => {
+            const osc = ctx.createOscillator();
+            const g = ctx.createGain();
+            osc.type = "sawtooth";
+            osc.frequency.setValueAtTime(freq, t);
+
+            g.gain.setValueAtTime(0.0001, t);
+            g.gain.linearRampToValueAtTime(0.24, t + 0.01);
+            g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+
+            osc.connect(g);
+            g.connect(bassFilter);
+            osc.onended = () => { try { g.disconnect(); } catch {} };
+            osc.start(t);
+            osc.stop(t + dur + 0.02);
+        };
+
+        // 4-BAR DROP RIFF (Dm -> Bb -> C -> Am) — LOOPS SEAMLESSLY AFTER 1.6s INTRO
+        const barRoots = [73.42, 58.27, 65.41, 55.00];
+        const dropRiffs = [
+            [587.33, 0, 587.33, 698.46, 880.00, 0, 783.99, 698.46, 587.33, 0, 880.00, 783.99, 698.46, 0, 659.25, 698.46],
+            [466.16, 0, 587.33, 698.46, 932.33, 0, 880.00, 698.46, 587.33, 0, 698.46, 880.00, 783.99, 0, 698.46, 587.33],
+            [523.25, 0, 659.25, 783.99, 1046.50, 0, 987.77, 783.99, 659.25, 0, 783.99, 987.77, 880.00, 0, 783.99, 659.25],
+            [659.25, 0, 783.99, 880.00, 1174.66, 0, 1046.50, 880.00, 783.99, 0, 880.00, 783.99, 698.46, 659.25, 587.33, 523.25]
+        ];
+
+        let stepIdx = 0;
+        let nextTime = ctx.currentTime + 0.05;
+
+        const scheduleStep = (idx, t) => {
+            // STEPS 0..15 (~1.64s): PUNCHY SUPERSAW INTRO + QUICK RISER
+            if (idx < 16) {
+                if (idx === 0)  { playSuperSaw(t, 587.33, stepDur * 3.8, 0.09); playBass(t, 73.42, stepDur * 3.8); }
+                if (idx === 4)  { playSuperSaw(t, 698.46, stepDur * 2.8, 0.09); playBass(t, 87.31, stepDur * 2.8); }
+                if (idx === 7)  { playSuperSaw(t, 880.00, stepDur * 4.8, 0.095); playBass(t, 55.00, stepDur * 4.8); }
+                if (idx === 12) { playSuperSaw(t, 783.99, stepDur * 1.9, 0.09); }
+                if (idx === 14) { playSuperSaw(t, 659.25, stepDur * 1.9, 0.09); }
+                if (idx >= 8)   { playHat(t, 0.03 + (idx - 8) * 0.012); }
+                return;
+            }
+
+            // STEPS 16+: CONTINUOUS HIGH-ENERGY DROP
+            const dropStep = (idx - 16) % 64;
+            const barIdx = Math.floor(dropStep / 16);
+            const inBar = dropStep % 16;
+            const root = barRoots[barIdx];
+
+            if (inBar % 4 === 0) playKick(t);
+            if (inBar % 4 === 2) {
+                playHat(t, 0.075);
+                playBass(t, root * 2, stepDur * 1.8);
+            }
+            if (inBar % 4 === 3) {
+                playBass(t, root, stepDur * 0.92);
+            }
+
+            const freq = dropRiffs[barIdx][inBar];
+            if (freq > 0) {
+                playSuperSaw(t, freq, stepDur * 1.45, 0.072);
+            }
+        };
+
+        this.highAltLoopTimer = setInterval(() => {
+            if (!this.highAltActive || !this.ctx) return;
+            while (nextTime < this.ctx.currentTime + 0.18) {
+                scheduleStep(stepIdx, nextTime);
+                nextTime += stepDur;
+                stepIdx++;
+            }
+        }, 45);
+    }
+
+    stopLunarTheme(fadeSec = 0.4) {
+        this.stopCustomTrack("lunarAudioEl", fadeSec);
+        if (this.lunarTimers && this.lunarTimers.length) {
+            this.lunarTimers.forEach((id) => clearTimeout(id));
+            this.lunarTimers = [];
+        }
+        if (!this.ctx || !this.lunarGain) return;
+
+        const now = this.ctx.currentTime;
+        const g = this.lunarGain;
+        this.lunarGain = null;
+
+        try {
+            g.gain.cancelScheduledValues(now);
+            g.gain.setValueAtTime(Math.max(0.0001, g.gain.value), now);
+            g.gain.exponentialRampToValueAtTime(0.0001, now + fadeSec);
+        } catch {}
+
+        setTimeout(() => {
+            try { g.disconnect(); } catch {}
+        }, Math.ceil(fadeSec * 1000) + 80);
+    }
+
+    playLunarDepartureChime() {
+        if (!this.init()) return;
+        this.stopHighAltitudeTheme(0.4);
+        this.stopLunarTheme(0.2);
+
+        this.tryPlayCustomTrack("/audio/lunar-victory.mp3", "lunarAudioEl", {
+            volume: 0.72,
+            loop: false,
+            onFallback: () => this.playLunarDepartureSynth()
+        });
+    }
+
+    // 100km LUNAR VICTORY FANFARE (ISOLATED BUS, FULL ~25s HOMM III ORCHESTRAL TRIUMPH)
+    playLunarDepartureSynth() {
+        const ctx = this.ctx;
+        const now = ctx.currentTime + 0.08;
+        this.lunarTimers = [];
+
+        const bus = ctx.createGain();
+        bus.gain.setValueAtTime(0.0001, now);
+        bus.gain.linearRampToValueAtTime(0.95, now + 0.3);
+        bus.connect(this.dryBus);
+        bus.connect(this.reverbBus);
+        this.lunarGain = bus;
+
+        // ONLY 2 SHARED ORCHESTRAL BUS FILTERS (WARM, COHESIVE, ZERO CPU SPIKE)
+        const stringsFilter = ctx.createBiquadFilter();
+        stringsFilter.type = "lowpass";
+        stringsFilter.frequency.value = 1750;
+        stringsFilter.Q.value = 0.7;
+        stringsFilter.connect(bus);
+
+        const brassFilter = ctx.createBiquadFilter();
+        brassFilter.type = "lowpass";
+        brassFilter.frequency.value = 2100;
+        brassFilter.Q.value = 1.2;
+        brassFilter.connect(bus);
+
+        const playStrings = (start, freqs, dur, vol = 0.044) => {
+            const g = ctx.createGain();
+            g.gain.setValueAtTime(0.0001, start);
+            g.gain.linearRampToValueAtTime(vol, start + Math.min(0.9, dur * 0.3));
+            g.gain.setValueAtTime(vol * 0.9, start + dur * 0.72);
+            g.gain.exponentialRampToValueAtTime(0.0001, start + dur);
+            g.connect(stringsFilter);
+
+            freqs.forEach((f, fIdx) => {
+                [-6, 6].forEach((det, dIdx) => {
+                    const osc = ctx.createOscillator();
+                    osc.type = "sawtooth";
+                    osc.frequency.setValueAtTime(f, start);
+                    osc.detune.value = det;
+                    osc.connect(g);
+                    if (fIdx === 0 && dIdx === 0) {
+                        osc.onended = () => { try { g.disconnect(); } catch {} };
+                    }
+                    osc.start(start);
+                    osc.stop(start + dur + 0.05);
+                });
+            });
+        };
+
+        const playBrass = (start, freq, dur, vol = 0.11) => {
+            const g = ctx.createGain();
+            g.gain.setValueAtTime(0.0001, start);
+            g.gain.linearRampToValueAtTime(vol, start + 0.11);
+            g.gain.setValueAtTime(vol * 0.88, start + dur * 0.75);
+            g.gain.exponentialRampToValueAtTime(0.0001, start + dur);
+            g.connect(brassFilter);
+
+            const osc1 = ctx.createOscillator();
+            const osc2 = ctx.createOscillator();
+            osc1.type = "sawtooth";
+            osc2.type = "triangle";
+            osc1.frequency.setValueAtTime(freq, start);
+            osc2.frequency.setValueAtTime(freq, start);
+            osc2.detune.value = 4;
+
+            osc1.connect(g);
+            osc2.connect(g);
+            osc1.onended = () => { try { g.disconnect(); } catch {} };
+            osc1.start(start);
+            osc2.start(start);
+            osc1.stop(start + dur + 0.05);
+            osc2.stop(start + dur + 0.05);
+        };
+
+        const playHarp = (start, freq, vol = 0.062) => {
+            const osc = ctx.createOscillator();
+            const g = ctx.createGain();
+            osc.type = "triangle";
+            osc.frequency.setValueAtTime(freq, start);
+            g.gain.setValueAtTime(0.0001, start);
+            g.gain.linearRampToValueAtTime(vol, start + 0.012);
+            g.gain.exponentialRampToValueAtTime(0.0001, start + 1.6);
+
+            osc.connect(g);
+            g.connect(bus);
+            osc.onended = () => { try { g.disconnect(); } catch {} };
+            osc.start(start);
+            osc.stop(start + 1.65);
+        };
+
+        const playTimpani = (start, freq = 73.42, vol = 0.28) => {
+            const osc = ctx.createOscillator();
+            const g = ctx.createGain();
+            osc.type = "sine";
+            osc.frequency.setValueAtTime(freq * 1.18, start);
+            osc.frequency.exponentialRampToValueAtTime(freq, start + 0.09);
+
+            g.gain.setValueAtTime(0.0001, start);
+            g.gain.linearRampToValueAtTime(vol, start + 0.012);
+            g.gain.exponentialRampToValueAtTime(0.0001, start + 0.72);
+
+            osc.connect(g);
+            g.connect(bus);
+            osc.onended = () => { try { g.disconnect(); } catch {} };
+            osc.start(start);
+            osc.stop(start + 0.76);
+        };
+
+        const playCymbalSwell = (start, dur = 4.0) => {
+            const len = Math.floor(ctx.sampleRate * dur);
+            const buf = ctx.createBuffer(1, len, ctx.sampleRate);
+            const data = buf.getChannelData(0);
+            for (let i = 0; i < len; i++) data[i] = Math.random() * 2 - 1;
+
+            const src = ctx.createBufferSource();
+            src.buffer = buf;
+            const bp = ctx.createBiquadFilter();
+            bp.type = "bandpass";
+            bp.frequency.value = 5400;
+            bp.Q.value = 0.9;
+
+            const g = ctx.createGain();
+            g.gain.setValueAtTime(0.0001, start);
+            g.gain.exponentialRampToValueAtTime(0.085, start + 0.35);
+            g.gain.exponentialRampToValueAtTime(0.0001, start + dur);
+
+            src.connect(bp);
+            bp.connect(g);
+            g.connect(bus);
+            src.onended = () => { try { g.disconnect(); bp.disconnect(); } catch {} };
+            src.start(start);
+            src.stop(start + dur + 0.05);
+        };
+
+        // SCHEDULE IN 3 CLEAN PHASES SO ONLY A HANDFUL OF OSCILLATORS EXIST AT ONCE
+        const schedulePhase = (delaySec, fn) => {
+            const id = setTimeout(() => {
+                if (this.lunarGain !== bus || !this.ctx) return;
+                fn(this.ctx.currentTime + 0.03);
+            }, Math.max(0, delaySec * 1000));
+            this.lunarTimers.push(id);
+        };
+
+        // PHASE 1 (0.0s - 3.6s): SOLEMN ORCHESTRAL INTRO DURING 3D ORBITAL PITCH MANEUVER
+        playStrings(now, [73.42, 146.83, 220.00, 293.66], 4.0, 0.044);
+        playTimpani(now + 0.05, 73.42, 0.25);
+        playBrass(now + 0.65, 146.83, 1.4, 0.095); // D3
+        playBrass(now + 2.05, 220.00, 1.55, 0.105); // A3
+
+        // PHASE 2 (3.6s - 12.2s): NOBLE FRENCH HORN VICTORY THEME (BLUE DSN OVERLAY OPENS)
+        schedulePhase(3.55, (t) => {
+            playStrings(t,       [73.42, 146.83, 220.00, 293.66, 369.99], 3.3, 0.046); // D
+            playStrings(t + 3.0, [98.00, 196.00, 246.94, 293.66, 392.00], 3.2, 0.046); // G
+            playStrings(t + 6.0, [123.47, 185.00, 246.94, 293.66, 369.99], 2.9, 0.044); // Bm
+
+            [
+                { o: 0.0,  d: 0.75, f: 293.66 }, // D4
+                { o: 0.75, d: 0.75, f: 369.99 }, // F#4
+                { o: 1.5,  d: 1.5,  f: 440.00 }, // A4
+                { o: 3.0,  d: 0.75, f: 493.88 }, // B4
+                { o: 3.75, d: 0.75, f: 440.00 }, // A4
+                { o: 4.5,  d: 1.5,  f: 392.00 }, // G4
+                { o: 6.0,  d: 0.75, f: 369.99 }, // F#4
+                { o: 6.75, d: 0.75, f: 440.00 }, // A4
+                { o: 7.5,  d: 1.35, f: 587.33 }  // D5
+            ].forEach((n) => playBrass(t + n.o, n.f, n.d, 0.115));
+
+            [293.66, 369.99, 440.00, 587.33, 739.99, 880.00].forEach((f, idx) => {
+                playHarp(t + 0.05 + idx * 0.11, f, 0.055);
+            });
+            [392.00, 493.88, 587.33, 783.99, 987.77].forEach((f, idx) => {
+                playHarp(t + 3.05 + idx * 0.11, f, 0.055);
+            });
+        });
+
+        // PHASE 3 (12.2s - 25.0s): TIMPANI CRESCENDO + FULL TRIUMPHANT BRASS FANFARE FINALE
+        schedulePhase(12.15, (t) => {
+            // HEROIC BUILD (A MAJOR -> G -> A)
+            playStrings(t,       [110.00, 220.00, 277.18, 329.63, 440.00], 3.8, 0.048); // A
+            playStrings(t + 3.7, [73.42, 146.83, 220.00, 293.66, 369.99, 440.00, 587.33], 8.6, 0.05); // GRAND D MAJOR RESOLVE
+
+            // TIMPANI ROLL INTO CLIMAX
+            for (let r = 0; r < 8; r++) {
+                playTimpani(t + 2.5 + r * 0.14, r % 2 === 0 ? 110.0 : 73.42, 0.09 + r * 0.03);
+            }
+
+            // SOARING OCTAVE FANFARE MELODY
+            [
+                { o: 0.0,  d: 0.75, f: 554.37 }, // C#5
+                { o: 0.75, d: 0.75, f: 587.33 }, // D5
+                { o: 1.5,  d: 0.75, f: 659.25 }, // E5
+                { o: 2.25, d: 0.75, f: 739.99 }, // F#5
+                { o: 3.0,  d: 0.75, f: 880.00 }, // A5
+                { o: 3.75, d: 7.5,  f: 1174.66 }, // D6 HIGH TRIUMPH
+                { o: 3.75, d: 7.5,  f: 587.33 },  // D5 POWER OCTAVE
+                { o: 3.75, d: 7.5,  f: 440.00 }   // A4 HARMONY
+            ].forEach((n) => playBrass(t + n.o, n.f, n.d, 0.092));
+
+            // GRAND FINALE TIMPANI + CYMBAL + TWO-OCTAVE HARP SWEEP
+            playTimpani(t + 0.0, 110.0, 0.28);
+            playTimpani(t + 3.75, 73.42, 0.36);
+            playTimpani(t + 6.5, 73.42, 0.24);
+            playCymbalSwell(t + 3.65, 4.8);
+
+            [293.66, 369.99, 440.00, 587.33, 739.99, 880.00, 1174.66, 1479.98].forEach((f, idx) => {
+                playHarp(t + 3.75 + idx * 0.085, f, 0.065);
+            });
+        });
     }
 
     playBellNote(startTime, freq, duration, volume) {

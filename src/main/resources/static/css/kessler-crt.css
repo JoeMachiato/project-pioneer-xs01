@@ -1379,3 +1379,78 @@ html {
     0%, 100% { border-color: rgba(255, 59, 48, 0.9); box-shadow: 0 0 25px rgba(255, 59, 48, 0.2); }
     50% { border-color: rgba(255, 59, 48, 0.38); box-shadow: 0 0 8px rgba(255, 59, 48, 0.05); }
 }
+
+/* DEEP SPACE / LUNAR TRAJECTORY BLUE CRT GLOW */
+.visor-cam-frame.lunar-mode,
+.lunar-photo-frame {
+    border: 2px solid #38b6ff;
+    background: radial-gradient(circle at 50% 45%, rgba(16, 48, 86, 0.45) 0%, #03070d 82%);
+    box-shadow: 0 0 75px rgba(56, 182, 255, 0.34), inset 0 0 40px rgba(56, 182, 255, 0.14);
+}
+
+.lunar-transmission-stage {
+    position: relative;
+    width: 100%;
+    height: 100%;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    overflow: hidden;
+}
+
+.lunar-transmission-img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    display: none;
+    filter: contrast(1.06) saturate(0.92);
+}
+
+.lunar-transmission-placeholder {
+    text-align: center;
+    padding: 2rem;
+    color: #8fd4ff;
+    letter-spacing: 1.5px;
+    font-size: 0.86rem;
+    line-height: 1.75;
+}
+
+.lunar-hud-stamp {
+    position: absolute;
+    left: 20px;
+    right: 20px;
+    display: flex;
+    justify-content: space-between;
+    font-size: 0.78rem;
+    color: #38b6ff;
+    text-shadow: 0 0 10px rgba(56, 182, 255, 0.7);
+    z-index: 4;
+    pointer-events: none;
+}
+
+.lunar-hud-stamp.top { top: 16px; }
+.lunar-hud-stamp.bottom {
+    bottom: 18px;
+    justify-content: center;
+    background: rgba(3, 8, 16, 0.78);
+    padding: 0.45rem 0.9rem;
+    border: 1px solid rgba(56, 182, 255, 0.45);
+    font-weight: bold;
+    letter-spacing: 1.4px;
+}
+
+.btn-lunar {
+    border-color: #38b6ff !important;
+    color: #8fd4ff !important;
+}
+
+.btn-lunar:hover {
+    background: #38b6ff !important;
+    color: #000 !important;
+}
+
+.event-strip.lunar {
+    border-color: #38b6ff;
+    color: #8fd4ff;
+    background: rgba(56, 182, 255, 0.1);
+}

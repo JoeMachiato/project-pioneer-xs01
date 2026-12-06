@@ -606,7 +606,7 @@ document.addEventListener("DOMContentLoaded", () => {
     }, true);
 
     // AUTO-OPEN BRIEFING FOR ACTIVE/NEW MISSIONS, SKIP FOR ALREADY ARCHIVED FLIGHTS
-    if (missionData.status !== "RECOVERED" && missionData.status !== "LOST") {
+    if (missionData.status !== "RECOVERED" && missionData.status !== "LOST" && missionData.status !== "LUNAR_TRANSIT") {
         openBriefingOverlay(false);
     } else {
         window.kesslerBriefingActive = false;

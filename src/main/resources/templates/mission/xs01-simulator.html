@@ -17,9 +17,49 @@
             <button type="button" id="btn-skip-visor" class="btn btn-amber btn-sm">SKIP CUTSCENE [ESC]</button>
         </div>
     </div>
+    <!-- LUNAR DEPARTURE BLUE-GLOW TRANSMISSION OVERLAY -->
+    <div id="lunar-cam-overlay" class="visor-cam-overlay">
+        <div class="visor-cam-frame lunar-mode">
+            <div class="lunar-transmission-stage">
+                <div class="lunar-hud-stamp top">
+                    <span>● DSN-CAM-LUNA // DEEP SPACE NETWORK</span>
+                    <span th:text="'VEHICLE: ' + ${mission.vehicle.designation} + ' // TLI CONFIRMED'">TLI CONFIRMED</span>
+                </div>
+
+                <img id="lunar-landing-img"
+                     class="lunar-transmission-img"
+                     th:src="@{/img/lunar-landing.png}"
+                     alt="Lunar Surface Transmission"
+                     onload="this.style.display='block'; document.getElementById('lunar-placeholder').style.display='none';"
+                     onerror="this.style.display='none';">
+
+                <div id="lunar-placeholder" class="lunar-transmission-placeholder">
+                    <div style="font-size: 1.25rem; color: #38b6ff; font-weight: bold; margin-bottom: 0.7rem;">
+                        EARTH DEPARTURE // TRANSLUNAR INJECTION CONFIRMED
+                    </div>
+                    <div>OPERATOR IGNORED 2000m RECOVERY ORDER — VEHICLE ON LUNAR TRAJECTORY</div>
+                    <div style="margin-top: 0.9rem; font-size: 0.75rem; color: var(--text-muted);">
+                        DEEP SPACE OPTICAL FEED STANDING BY (DROP CUSTOM ASSET AT /static/img/lunar-landing.png)
+                    </div>
+                </div>
+
+                <div class="lunar-hud-stamp bottom">
+                    EARTH DEPARTURE // TRANSLUNAR INJECTION CONFIRMED — LUNAR ARRIVAL LOGGED
+                </div>
+            </div>
+        </div>
+        <div class="visor-skip-footer">
+            <button type="button" id="btn-lunar-memo" class="btn btn-lunar btn-sm">
+                OPEN TECHNICAL MEMORANDUM &gt;&gt;
+            </button>
+            <button type="button" id="btn-lunar-close" class="btn btn-sm">
+                RETURN TO ORBITAL VIEW [ESC]
+            </button>
+        </div>
+    </div>
     <!-- FULLSCREEN PILOT BRIEFING & CORE MEMORY LOAD SEQUENCE -->
     <div id="briefing-overlay"
-         th:class="${mission.status.name() == 'RECOVERED' or mission.status.name() == 'LOST'} ? 'briefing-overlay hidden' : 'briefing-overlay'"
+         th:class="${mission.status.name() == 'RECOVERED' or mission.status.name() == 'LOST' or mission.status.name() == 'LUNAR_TRANSIT'} ? 'briefing-overlay hidden' : 'briefing-overlay'"
          th:data-mission-code="${mission.missionCode}"
          th:data-vehicle="${mission.vehicle.designation}"
          th:data-cpu="${mission.vehicle.avionicsUnit != null ? mission.vehicle.avionicsUnit.cpuArchitecture : 'KSL-16 Core Memory'}"

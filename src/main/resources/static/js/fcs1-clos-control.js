@@ -57,6 +57,30 @@ document.addEventListener("DOMContentLoaded", () => {
         return Boolean(window.kesslerBriefingActive || window.kesslerWalkoutActive || modalOpen);
     }
 
+    const lunarOverlay = document.getElementById("lunar-cam-overlay");
+    const btnLunarMemo = document.getElementById("btn-lunar-memo");
+    const btnLunarClose = document.getElementById("btn-lunar-close");
+
+    function openLunarOverlay() {
+        if (!lunarOverlay) return;
+        lunarOverlay.classList.add("active");
+    }
+
+    function closeLunarOverlay() {
+        if (!lunarOverlay) return;
+        lunarOverlay.classList.remove("active");
+    }
+
+    if (btnLunarMemo) btnLunarMemo.addEventListener("click", () => { window.location.href = evalUrl; });
+    if (btnLunarClose) btnLunarClose.addEventListener("click", closeLunarOverlay);
+
+    document.addEventListener("keydown", (e) => {
+        if (lunarOverlay && lunarOverlay.classList.contains("active") && e.code === "Escape") {
+            e.preventDefault();
+            closeLunarOverlay();
+        }
+    });
+
     // 2D VECTOR OSCILLOSCOPE + OPTIONAL 3D THREE.JS OPTICAL TRACKER
     const scope = new Xs01Oscilloscope(canvas2d);
     let scene3d = null;
@@ -74,7 +98,8 @@ document.addEventListener("DOMContentLoaded", () => {
         try {
             scene3d = new Xs01ThreeScene(mount3d, hud3d, {
                 override: isOverride,
-                maxThrustKn: maxThrustKn
+                maxThrustKn: maxThrustKn,
+                onLunarFinaleComplete: () => openLunarOverlay()
             });
             // EXPOSE INSTANCE FOR STEP 3B TOP GUN WALKOUT CINEMATICS
             window.xs01Scene3d = scene3d;
@@ -143,6 +168,8 @@ document.addEventListener("DOMContentLoaded", () => {
     let tickTimer = null;
     let lastKnownState = null;
     let walkoutPlayed = false;
+    const HIGH_ALT_MUSIC_THRESHOLD_M = 5000;
+    let highAltMusicStarted = false;
 
     const keysHeld = new Set();
 
@@ -183,6 +210,7 @@ document.addEventListener("DOMContentLoaded", () => {
         elAlt.textContent = `${alt.toFixed(1)} m`;
         elVel.textContent = `${vVel >= 0 ? "+" : ""}${vVel.toFixed(1)} m/s`;
         elClos.textContent = `${clos >= 0 ? "+" : ""}${clos.toFixed(1)} m`;
+        elAlt.textContent = alt >= 10000 ? `${(alt / 1000).toFixed(2)} km` : `${alt.toFixed(1)} m`;
 
         elClos.className = "gauge-value" +
             (Math.abs(clos) > 250 ? " danger" : (Math.abs(clos) > 60 ? " amber" : ""));
@@ -204,7 +232,9 @@ document.addEventListener("DOMContentLoaded", () => {
 
         elEventStrip.textContent = state.eventMessage || "TELEMETRY ACTIVE";
         elEventStrip.className = "event-strip";
-        if (state.status === "LOST" || maxQ > maxQLim * 0.9) {
+        if (state.status === "LUNAR_TRANSIT") {
+         elEventStrip.classList.add("lunar");
+        } else if (state.status === "LOST" || maxQ > maxQLim * 0.9) {
             elEventStrip.classList.add("danger");
         } else if (state.catchWindowActive || !state.targetAltitudeReached) {
             elEventStrip.classList.add("amber");
@@ -218,6 +248,12 @@ document.addEventListener("DOMContentLoaded", () => {
             elCatchIndicator.classList.remove("active");
             elCatchIndicator.textContent = "BOOSTER SAFELY RECOVERED BY TOWER ARMS";
             setOverlayBoth("MISSION SUCCESS — BOOSTER RECOVERED", "#33ff66");
+        } else if (state.status === "LUNAR_TRANSIT") {
+            elCatchIndicator.classList.remove("active");
+            elCatchIndicator.style.borderColor = "#38b6ff";
+            elCatchIndicator.style.color = "#8fd4ff";
+            elCatchIndicator.textContent = "EARTH DEPARTURE // TRANSLUNAR INJECTION CONFIRMED";
+            setOverlayBoth("EARTH DEPARTURE // TRANSLUNAR INJECTION CONFIRMED", "#38b6ff");
         } else if (state.status === "LOST") {
             elCatchIndicator.classList.remove("active");
             elCatchIndicator.textContent = "SIGNAL LOST — VEHICLE TERMINATED";
@@ -286,12 +322,27 @@ document.addEventListener("DOMContentLoaded", () => {
             updateHud(state);
             scope.render(state);
             if (scene3d) scene3d.updateTelemetry(state);
+            
+            if (window.kesslerAudio) {
+                window.kesslerAudio.updateRocketEngine(
+                    state.throttlePercent, state.altitudeMeters, state.dynamicPressureKpa, state.maxQLimitKpa
+                );
+            }
+
+            if (!highAltMusicStarted
+                    && state.status === "IN_FLIGHT"
+                    && (Number(state.altitudeMeters) || 0) >= HIGH_ALT_MUSIC_THRESHOLD_M) {
+                highAltMusicStarted = true;
+                if (window.kesslerAudio && typeof window.kesslerAudio.startHighAltitudeTheme === "function") {
+                    window.kesslerAudio.startHighAltitudeTheme();
+                }
+            }
 
             if (command.commandLabel !== "HOLD") {
                 appendLog(`[T+${state.flightTimeSec.toFixed(1)}s] FCS-1 CMD: ${command.commandLabel}`);
             }
 
-            if (state.status === "RECOVERED" || state.status === "LOST") {
+            if (state.status === "RECOVERED" || state.status === "LOST" || state.status === "LUNAR_TRANSIT") {
                 finalizeFlightUi(state);
                 return;
             }
@@ -314,8 +365,15 @@ document.addEventListener("DOMContentLoaded", () => {
         appendLog(`[FINAL] ${state.status}: ${state.eventMessage}`);
 
         if (window.kesslerAudio) {
+            window.kesslerAudio.stopRocketEngine(0.8);
+            if (state.status !== "LUNAR_TRANSIT" && typeof window.kesslerAudio.stopHighAltitudeTheme === "function") {
+                window.kesslerAudio.stopHighAltitudeTheme(0.45);
+            }
             if (state.status === "LOST") {
                 window.kesslerAudio.playExplosionAndSignalLoss(isOverride);
+            } else if (state.status === "LUNAR_TRANSIT") {
+                // KEEP 5km FLIGHT THEME PLAYING CONTINUOUSLY INTO LUNAR VICTORY SCREEN
+                //window.kesslerAudio.playLunarDepartureChime();
             } else {
                 window.kesslerAudio.stopWalkoutAudio(1.2);
             }
@@ -354,6 +412,15 @@ document.addEventListener("DOMContentLoaded", () => {
             setControlsEnabled(true);
             btnIgnite.style.display = "none";
             appendLog("[FCS-1] LIFTOFF CONFIRMED — CLOS CONTROL LOOP ENGAGED.");
+
+            if (window.kesslerAudio) {
+                window.kesslerAudio.startRocketEngine();
+                window.kesslerAudio.updateRocketEngine(
+                    state.throttlePercent, state.altitudeMeters, state.dynamicPressureKpa, state.maxQLimitKpa
+                );
+            }
+
+            highAltMusicStarted = false;
             tickTimer = setTimeout(runTick, 115);
         } catch (err) {
             btnIgnite.disabled = false;
@@ -365,6 +432,10 @@ document.addEventListener("DOMContentLoaded", () => {
         if (isRunning || isCountingDown || isUiBlocked()) return;
         isCountingDown = true;
         btnIgnite.disabled = true;
+
+        if (window.kesslerAudio) {
+            window.kesslerAudio.playPreLaunchWarmup();
+        }
 
         const counts = ["T-3... PRESSURIZING PROPELLANT TANKS", "T-2... FCS-1 GYROS LOCKED", "T-1... IGNITION SEQUENCE START"];
         counts.forEach((msg, idx) => {
@@ -535,7 +606,7 @@ document.addEventListener("DOMContentLoaded", () => {
     setControlsEnabled(false);
     setActiveView(scene3d ? "3D" : "2D");
 
-    if (initialStatus === "RECOVERED" || initialStatus === "LOST") {
+    if (initialStatus === "RECOVERED" || initialStatus === "LOST" || initialStatus === "LUNAR_TRANSIT") {
         loadArchivedMission();
     } else {
         scope.render(null);
